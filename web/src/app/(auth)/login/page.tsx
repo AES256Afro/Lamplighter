@@ -110,7 +110,7 @@ export default function LoginPage() {
           <div className="space-y-4 text-center">
             <h2 className="text-2xl font-medium tracking-tight">{t("Sign in")}</h2>
             <p className="mx-auto max-w-xl text-muted-foreground">
-              {t("Welcome back — enter your password to continue using Lamplighter")}
+              {"Welcome back — enter your password to continue using Lamplighter"}
             </p>
           </div>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -164,9 +164,9 @@ export default function LoginPage() {
               <ShieldCheck className="size-5" />
             </div>
             <div className="space-y-0.5">
-              <DialogTitle className="text-base">{t("Lamplighter Terms of Use and Disclaimer")}</DialogTitle>
+              <DialogTitle className="text-base">{"Lamplighter Terms of Use and Disclaimer"}</DialogTitle>
               <p className="text-xs text-muted-foreground">
-                {t("Version 1, adapted from ARTEX terms v1.1 · Effective 2026-11-22 · Please read all the following terms in full before signing in")}
+                {"Version 1, adapted from ARTEX terms v1.1 · Effective 2026-11-22 · Please read all the following terms in full before signing in"}
               </p>
             </div>
           </DialogHeader>
@@ -177,9 +177,7 @@ export default function LoginPage() {
             className="max-h-[60vh] space-y-5 overflow-y-auto px-6 py-5 text-sm leading-relaxed text-muted-foreground"
           >
             <p className="rounded-lg border bg-muted/40 p-3 text-foreground/80">
-              {t(
-                'This Terms of Use and Disclaimer (the "Statement") is the agreement between you and the authors and contributors of Lamplighter and of ARTEX, the project Lamplighter is built on, regarding your use of this software. Please read it carefully and fully understand each provision before use, especially the disclaimer, liability-limitation, and prohibition clauses highlighted in bold or color blocks.',
-              )}
+              {'This Terms of Use and Disclaimer (the "Statement") is the agreement between you and the authors and contributors of Lamplighter and of ARTEX, the project Lamplighter is built on, regarding your use of this software. Please read it carefully and fully understand each provision before use, especially the disclaimer, liability-limitation, and prohibition clauses highlighted in bold or color blocks.'}
               <span className="font-medium text-foreground">
                 {" "}
                 {t(
@@ -196,9 +194,7 @@ export default function LoginPage() {
                 {t("Article 1 · Definitions and Open-Source License")}
               </h4>
               <p className="pl-7">
-                {t(
-                  "This software (Lamplighter) is built on ARTEX (github.com/BaaRai/ARTEX), the open-source program written by the ARTEX authors and contributors, and is modified from it since 2026-11-22. Both are released under the GNU Affero General Public License v3.0 (AGPL-3.0). You may freely use, copy, modify, and distribute it under that license; however, any derivative work (including online services provided to third parties over a network) must likewise be open-sourced under the AGPL-3.0 license with the complete corresponding source code made public to its users. The full AGPL-3.0 terms are governed by the accompanying LICENSE file.",
-                )}
+                {"This software (Lamplighter) is built on ARTEX (github.com/BaaRai/ARTEX), the open-source program written by the ARTEX authors and contributors, and is modified from it since 2026-11-22. Both are released under the GNU Affero General Public License v3.0 (AGPL-3.0). You may freely use, copy, modify, and distribute it under that license; however, any derivative work (including online services provided to third parties over a network) must likewise be open-sourced under the AGPL-3.0 license with the complete corresponding source code made public to its users. The full AGPL-3.0 terms are governed by the accompanying LICENSE file."}
               </p>
             </section>
 
@@ -256,9 +252,7 @@ export default function LoginPage() {
                 {t("Article 4 · Intellectual Property")}
               </h4>
               <p className="pl-7">
-                {t(
-                  "The copyright and related intellectual property of this software belong to the ARTEX authors and contributors and, for Lamplighter's changes, to Lamplighter's maintainer, who grant you the corresponding rights within the scope of the AGPL-3.0 license. Beyond the rights expressly granted by that license, this Statement grants you no other rights, expressly or by implication.",
-                )}
+                {"The copyright and related intellectual property of this software belong to the ARTEX authors and contributors and, for Lamplighter's changes, to Lamplighter's maintainer, who grant you the corresponding rights within the scope of the AGPL-3.0 license. Beyond the rights expressly granted by that license, this Statement grants you no other rights, expressly or by implication."}
               </p>
             </section>
 

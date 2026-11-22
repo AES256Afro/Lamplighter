@@ -9,7 +9,7 @@ export const APP_CONFIG = {
   version: packageJson.version,
   copyright: `© ${currentYear} the ARTEX authors and contributors, and the Lamplighter maintainer. AGPL-3.0.`,
   meta: {
-    title: t("Lamplighter — Autonomous Penetration Testing Console"),
+    title: "Lamplighter — Autonomous Penetration Testing Console",
     description: t("Console for the LLM-driven autonomous penetration testing system"),
   },
 };
