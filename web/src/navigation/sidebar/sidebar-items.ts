@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 
 import { t } from "@/i18n";
+import { lamplighterSystemItems } from "@/lamplighter/nav";
 
 export type NavBadge = "new" | "soon";
 
@@ -85,6 +86,7 @@ export const sidebarItems: NavGroup[] = [
     label: t("System"),
     items: [
       { id: "llm", title: t("LLM"), url: "/system/llm", icon: Brain },
+      ...lamplighterSystemItems, // Lamplighter: Model tiers (docs/LAMPLIGHTER.md)
       { id: "agents", title: t("Agent"), url: "/system/agents", icon: Bot },
       { id: "mcp", title: t("MCP"), url: "/system/mcp", icon: Plug },
       { id: "skills", title: t("Skill"), url: "/system/skills", icon: Sparkles },
