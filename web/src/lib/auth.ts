@@ -38,7 +38,9 @@ export const auth = {
       // base64url → base64
       const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
       const username: string = payload.sub ?? "ARTEX";
-      return { id: "1", name: username, username, email: "", avatar: "", role: "operator" };
+      // Lamplighter: the server's one account keeps the subject "ARTEX"; the page shows it as Lamplighter.
+      const name = username === "ARTEX" ? "Lamplighter" : username;
+      return { id: "1", name, username, email: "", avatar: "", role: "operator" };
     } catch {
       return null;
     }
