@@ -65,7 +65,7 @@ const MAX_TOKENS_FIELD_HINTS: Record<string, string> = {
   "openai-responses": t("Only selectable for the openai format. The Responses API's field name is fixed as max_output_tokens."),
   ollama: t("Only selectable for the openai format. Ollama's field name is fixed as max_tokens."),
 };
-// LLM profile formats. The default in the create form is "anthropic"; "ollama" is the
+// LLM profile formats. The default in the create form is "openai" (Lamplighter; ARTEX uses "anthropic"); "ollama" is the
 // keyless local-server format (base URL defaults to http://127.0.0.1:11434/v1).
 type ProfileFormat = "anthropic" | "openai" | "openai-responses" | "ollama";
 const OLLAMA_DEFAULT_BASE_URL = "http://127.0.0.1:11434/v1";
@@ -336,7 +336,7 @@ function ProfileSheet({
 }) {
   const isNew = !profile;
   const [name, setName] = React.useState("");
-  const [format, setFormat] = React.useState<ProfileFormat>("anthropic");
+  const [format, setFormat] = React.useState<ProfileFormat>("openai");
   const [model, setModel] = React.useState("");
   const [baseUrl, setBaseUrl] = React.useState("");
   const [proxy, setProxy] = React.useState("");
@@ -370,7 +370,9 @@ function ProfileSheet({
     setFormat(
       profile?.format === "openai" || profile?.format === "openai-responses" || profile?.format === "ollama"
         ? profile.format
-        : "anthropic",
+        : profile
+          ? "anthropic"
+          : "openai", // Lamplighter: a new profile starts as OpenAI; a stored one without a format stays Anthropic
     );
     setModel(profile?.model ?? "");
     setBaseUrl(profile?.base_url ?? "");
