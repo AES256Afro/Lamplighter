@@ -94,17 +94,21 @@ RUN set -eux; \
 #   dependency pinned to the commit its poetry.lock records, every PyPI package is
 #   constrained to the lock's version, and NetExec itself goes in with --no-deps.
 # - aardwolf (RDP), at the lock's 0.2.13, publishes no arm64 wheel and needs Rust
-#   to build. This stage starts from ARTEX's image, so the venv matches the
-#   runtime's Python exactly, adds the official Rust toolchain and a C compiler,
-#   and the runtime copies only /opt/netexec: no compiler ships.
+#   to build. This stage adds the official Rust toolchain and a C compiler, and
+#   the runtime copies only /opt/netexec: no compiler ships.
+#
+# The stage starts from python:3.12-slim-bookworm, the base of ARTEX's runtime
+# image (./Dockerfile), so the venv's interpreter path and ABI match, and a
+# change to ARTEX's code does not rebuild NetExec. If ARTEX moves its runtime to
+# another Python, change this FROM with it.
 FROM rust:1.91.1-slim-bookworm AS rust
 
-FROM ${ARTEX_IMAGE} AS netexec
+FROM python:3.12-slim-bookworm AS netexec
 COPY --from=rust /usr/local/cargo /usr/local/cargo
 COPY --from=rust /usr/local/rustup /usr/local/rustup
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      build-essential pkg-config libssl-dev libffi-dev \
+      build-essential pkg-config libssl-dev libffi-dev ca-certificates curl git \
     && rm -rf /var/lib/apt/lists/* \
     && rustc --version
 ARG NETEXEC_VERSION=v1.5.1
