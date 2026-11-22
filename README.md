@@ -1,3 +1,15 @@
+# Lamplighter
+
+Lamplighter is built on ARTEX (github.com/BaaRai/ARTEX), modified from 2026-11-22. AGPL-3.0.
+
+It is a private fork: the same program under its own name, with its changes listed in
+[docs/LAMPLIGHTER.md](docs/LAMPLIGHTER.md). Settings, commands and file names below still say
+ARTEX (`ARTEX_*` variables, the `artex` container); they are unchanged in Lamplighter.
+
+ARTEX's README follows, unchanged.
+
+---
+
 <div align="center">
 
 <img src="web/public/logo.svg" width="84" alt="ARTEX logo" />

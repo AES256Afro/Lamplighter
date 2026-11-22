@@ -1,0 +1,54 @@
+# Lamplighter
+
+Lamplighter is built on ARTEX (github.com/BaaRai/ARTEX), modified from 2026-11-22. AGPL-3.0.
+
+This file lists every change Lamplighter makes to ARTEX's files. After `git merge upstream/main`,
+go through the table of hooks: each row says what to search for and why it is there. The plan
+behind these changes is [LAMPLIGHTER-PLAN.md](LAMPLIGHTER-PLAN.md).
+
+## Names
+
+What a person reads says Lamplighter. These internal names stay ARTEX's, because nobody sees them
+and renaming them would conflict on every merge:
+
+- the Go module path `github.com/Autumn-27/artex` and the `cmd/artex` binary;
+- `ARTEX_*` settings, the `artex` container and image, the `artex` database and user;
+- the account's login subject `ARTEX` (`server/auth.go` signs tokens with it and refuses any
+  other username at sign-in);
+- HTTP headers (`X-ARTEX-HAR-*`, `X-Artex-Hook`) and the `X-Keenable-Title: ARTEX` header sent to
+  Keenable;
+- browser storage keys (`artex.locale`, `artex-update-dismissed` and others);
+- text written for models rather than people, such as agent prompts.
+
+## Hooks into ARTEX's files
+
+| # | File | Change | Reason |
+| --- | --- | --- | --- |
+| 1 | `web/src/config/app-config.ts` | `name`, `copyright` and `meta.title` say Lamplighter | Name in the sidebar and the browser tab |
+| 2 | `web/public/logo.svg`, `web/public/logo.png`, `web/src/app/icon.png`, `web/src/app/favicon.ico` | Replaced with a lantern | The old files carried the ARTEX wordmark |
+| 2 | `web/src/app/(main)/_components/sidebar/app-sidebar.tsx`, `web/src/app/(auth)/setup/page.tsx`, `web/src/app/(auth)/login/page.tsx` | `alt="Lamplighter"` on the logo `<img>` | Logo's text alternative |
+| 3 | `web/src/app/(auth)/login/page.tsx` | "continue using Lamplighter"; the read-only username field shows `Lamplighter` | Sign-in wording. `api.login("ARTEX", …)` is unchanged: the server requires that username |
+| 3 | `web/src/app/(auth)/setup/page.tsx` | "First time using Lamplighter?" | Setup wording |
+| 3 | `web/src/app/(main)/_components/sidebar/change-password-dialog.tsx` | `<b>Lamplighter</b>` as the fixed username | Shown username |
+| 3 | `web/src/lib/auth.ts` | `getCurrentUser()` shows the subject `ARTEX` as `Lamplighter` | Account name in the sidebar |
+| 3 | `web/src/hooks/use-current-user.ts` | `FALLBACK.name` is `Lamplighter` | Account name before the token is read |
+| 4 | `web/src/app/(auth)/login/page.tsx` | Terms title, version line, preamble, Article 1 and Article 4 | Lamplighter's terms, crediting ARTEX and its authors |
+| 5 | `README.md` | A Lamplighter block above ARTEX's text | Credit and modification date (AGPL-3.0 section 5(a)) |
+
+## Lamplighter's own files
+
+Upstream never edits these, so they never conflict.
+
+| File | What it is |
+| --- | --- |
+| `docs/LAMPLIGHTER.md` | This file |
+| `docs/LAMPLIGHTER-PLAN.md` | The fork plan, approved 2026-11-22 |
+
+## Settings outside the files
+
+| Where | Setting | Since |
+| --- | --- | --- |
+| GitHub, `AES256Afro/lamplighter` | Workflow `bot` disabled: it needs `DEEPSEEK_API_KEY` and answers as BaaRai's project | 2026-11-22 |
+| GitHub, `AES256Afro/lamplighter` | Workflow `release` disabled: a `v*` tag would start it, and its last step needs a publicly pullable image | 2026-11-22 |
+| GitHub, `AES256Afro/norma-mirror` | Private mirror of `github.com/BaaRai/Norma` (branches and tags; Norma has no workflows). `go.mod` still uses `replace github.com/Autumn-27/norma => github.com/BaaRai/Norma v0.4.11`; switch to the mirror only if BaaRai/Norma disappears | 2026-11-22 |
+| Git remote `upstream` | `github.com/BaaRai/ARTEX`, pushes disabled. ARTEX's tags are never pushed to `origin` | 2026-11-22 |
