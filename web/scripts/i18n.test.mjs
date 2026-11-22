@@ -44,7 +44,7 @@ test("static export remains English and unknown keys fall back safely", () => {
   assert.equal(api.t("Unknown {value}", { value: 3 }), "Unknown 3");
 });
 
-test("saved Chinese preference wins and sets the document and Intl locale", () => {
+test("saved Chinese preference wins and sets the document and Intl locale", { skip: "Lamplighter lists English only (docs/LAMPLIGHTER.md)" }, () => {
   const { api, document } = load({ saved: "zh-CN", languages: ["tr-TR"] });
   assert.equal(api.locale, "zh-CN");
   assert.equal(api.intlLocale, "zh-CN");
@@ -58,7 +58,7 @@ test("saved Chinese preference wins and sets the document and Intl locale", () =
   assert.equal(api.t("{count} tasks", Object.create({ count: 3 })), "{count} 个任务");
 });
 
-test("Chinese browser tags, fallback languages, invalid preferences and blocked storage", () => {
+test("Chinese browser tags, fallback languages, invalid preferences and blocked storage", { skip: "Lamplighter lists English only (docs/LAMPLIGHTER.md)" }, () => {
   for (const tag of ["zh", "zh-CN", "zh-SG", "zh-Hans-CN", "ZH-cn"]) {
     assert.equal(load({ languages: [tag] }).api.locale, "zh-CN");
   }
@@ -69,7 +69,7 @@ test("Chinese browser tags, fallback languages, invalid preferences and blocked 
   assert.equal(load({ languages: ["fr-FR"] }).api.locale, "en");
 });
 
-test("existing English and Turkish preferences and formatting are preserved", () => {
+test("existing English and Turkish preferences and formatting are preserved", { skip: "Lamplighter lists English only (docs/LAMPLIGHTER.md)" }, () => {
   const english = load({ saved: "en", languages: ["zh-CN"] }).api;
   const turkish = load({ saved: "tr", languages: ["zh-CN"] }).api;
   assert.equal(english.locale, "en");
@@ -90,4 +90,19 @@ test("switching persists the existing storage key and reloads once", () => {
   const blocked = load({ blocked: true });
   assert.doesNotThrow(() => blocked.api.setLocale("zh-CN"));
   assert.equal(blocked.reloads(), 1);
+});
+
+// Lamplighter: every saved preference and browser language resolves to English.
+test("Lamplighter lists English only and always detects it", () => {
+  const { api } = load();
+  assert.equal(api.LOCALES.map((l) => l.code).join(","), "en");
+  for (const saved of [null, "en", "tr", "zh-CN"]) {
+    for (const languages of [["en-US"], ["tr-TR"], ["zh-CN"], ["zh"], ["fr-FR"]]) {
+      const state = load({ saved, languages });
+      assert.equal(state.api.locale, "en");
+      assert.equal(state.api.intlLocale, "en-US");
+      assert.equal(state.document.documentElement.lang, "en");
+      assert.equal(state.api.t("Language"), "Language");
+    }
+  }
 });

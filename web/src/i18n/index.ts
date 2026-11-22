@@ -20,9 +20,10 @@ export type Locale = "tr" | "en" | "zh-CN";
 export const DEFAULT_LOCALE: Locale = "en";
 
 export const LOCALES: { code: Locale; label: string }[] = [
-  { code: "tr", label: "Türkçe" },
+  // Lamplighter: English only, so detectLocale() always returns "en"; the dictionaries stay (docs/LAMPLIGHTER.md).
+  // { code: "tr", label: "Türkçe" },
   { code: "en", label: "English" },
-  { code: "zh-CN", label: "简体中文" },
+  // { code: "zh-CN", label: "简体中文" },
 ];
 
 const STORAGE_KEY = "artex.locale";
