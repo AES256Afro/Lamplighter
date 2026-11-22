@@ -16,6 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { t } from "@/i18n";
+import { DEFAULT_NOTIFY_KIND, shownNotifyKinds } from "@/lamplighter/notify-kinds";
 import { api } from "@/lib/api";
 import type { NotificationChannel, NotificationFilter, NotificationMeta } from "@/lib/types";
 
@@ -56,7 +57,7 @@ export default function NotifyPage() {
 
   const [open, setOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<NotificationChannel | null>(null);
-  const [form, setForm] = React.useState<ChannelForm>(emptyForm("dingtalk"));
+  const [form, setForm] = React.useState<ChannelForm>(emptyForm(DEFAULT_NOTIFY_KIND));
   const [saving, setSaving] = React.useState(false);
   const [testing, setTesting] = React.useState(false);
 
@@ -103,7 +104,7 @@ export default function NotifyPage() {
 
   function openAdd() {
     setEditing(null);
-    setForm(emptyForm(meta?.kinds[0]?.kind ?? "dingtalk"));
+    setForm(emptyForm(shownNotifyKinds(meta?.kinds ?? [])[0]?.kind ?? DEFAULT_NOTIFY_KIND));
     setOpen(true);
   }
 
@@ -507,7 +508,7 @@ export default function NotifyPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {(meta?.kinds ?? []).map((k) => (
+                    {shownNotifyKinds(meta?.kinds ?? []).map((k) => (
                       <SelectItem key={k.kind} value={k.kind}>
                         {KIND_LABEL[k.kind] ?? k.kind}
                       </SelectItem>

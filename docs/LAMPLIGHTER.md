@@ -34,6 +34,7 @@ and renaming them would conflict on every merge:
 | 3 | `web/src/hooks/use-current-user.ts` | `FALLBACK.name` is `Lamplighter` | Account name before the token is read |
 | 4 | `web/src/app/(auth)/login/page.tsx` | Terms title, version line, preamble, Article 1 and Article 4 | Lamplighter's terms, crediting ARTEX and its authors |
 | 5 | `README.md` | A Lamplighter block above ARTEX's text | Credit and modification date (AGPL-3.0 section 5(a)) |
+| 6 | `web/src/app/(main)/system/notify/page.tsx` | Imports `@/lamplighter/notify-kinds`; the channel-type picker lists `shownNotifyKinds(meta.kinds)`; a new channel starts as the first shown kind, else `webhook` | Hides DingTalk, Feishu and WeCom. `_components/channel-fields.ts` and the server's registry are left alone: 12 Go test files use those kinds (the plan said four; counted again 2026-11-22), and an existing channel of a hidden kind keeps its label |
 
 ## Lamplighter's own files
 
@@ -43,6 +44,7 @@ Upstream never edits these, so they never conflict.
 | --- | --- |
 | `docs/LAMPLIGHTER.md` | This file |
 | `docs/LAMPLIGHTER-PLAN.md` | The fork plan, approved 2026-11-22 |
+| `web/src/lamplighter/notify-kinds.ts` | The notifier kinds the page hides (patch 6) |
 
 ## Settings outside the files
 
@@ -51,4 +53,5 @@ Upstream never edits these, so they never conflict.
 | GitHub, `AES256Afro/lamplighter` | Workflow `bot` disabled: it needs `DEEPSEEK_API_KEY` and answers as BaaRai's project | 2026-11-22 |
 | GitHub, `AES256Afro/lamplighter` | Workflow `release` disabled: a `v*` tag would start it, and its last step needs a publicly pullable image | 2026-11-22 |
 | GitHub, `AES256Afro/norma-mirror` | Private mirror of `github.com/BaaRai/Norma` (branches and tags; Norma has no workflows). `go.mod` still uses `replace github.com/Autumn-27/norma => github.com/BaaRai/Norma v0.4.11`; switch to the mirror only if BaaRai/Norma disappears | 2026-11-22 |
+| GitHub, `AES256Afro/lamplighter` | About text: "Lamplighter: self-hosted multi-agent penetration testing. Built on ARTEX (github.com/BaaRai/ARTEX), AGPL-3.0." | 2026-11-22 |
 | Git remote `upstream` | `github.com/BaaRai/ARTEX`, pushes disabled. ARTEX's tags are never pushed to `origin` | 2026-11-22 |
