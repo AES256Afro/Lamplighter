@@ -85,3 +85,16 @@ A model on LM Studio or Ollama needs no API key. ARTEX's `openai` format refuses
 a key (`agent/provider.go`, `NeedsAPIKey`); its `ollama` format is the keyless one, speaks the
 OpenAI protocol and appends `/v1` to the base URL, so it also fits LM Studio, vLLM and llama.cpp.
 
+Two System Settings are off by default and must be on for a finding to carry captured traffic:
+**traffic capture** (`traffic_capture`; without it agents get no recording proxy and nothing is
+recorded) and **agent traffic binding** (`agent_traffic_binding`; without it the
+`bind_finding_traffic` tool refuses).
+
+LM Studio loads a model on first use with its default context length. Load it with a larger
+window and give the profile the same size, so ARTEX compacts before the model overflows, for
+example `lms load <model> -c 65536` and `context_window_k` 64.
+
+`scripts/backup.sh --with-data` dumps the database and archives `data/`, but not `keys/`, whose
+`secret.key` decrypts the API keys stored in profiles. Archive `keys/` with each backup, for
+example `tar -czf backups/lamplighter-keys-<time>.tar.gz keys` (`backups/` is git-ignored).
+
