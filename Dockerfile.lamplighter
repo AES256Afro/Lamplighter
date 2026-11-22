@@ -1,0 +1,178 @@
+# syntax=docker/dockerfile:1
+#
+# Lamplighter's image: ARTEX's image (built from ./Dockerfile, unchanged) plus the
+# tools in docs/LAMPLIGHTER-PLAN.md section 8 that ARTEX does not ship. Each tool
+# runs as its own program and keeps its own licence:
+#
+#   naabu   port discovery                      MIT           projectdiscovery/naabu
+#   tlsx    TLS facts                           MIT           projectdiscovery/tlsx
+#   gau     past URLs from web archives         MIT           lc/gau
+#   Opengrep  flaws in source code              LGPL-2.1      opengrep/opengrep
+#   testssl.sh  TLS configuration checks        GPL-2.0       testssl/testssl.sh
+#   Impacket  SMB, LDAP, Kerberos (scripts)     Apache-1.1 based  fortra/impacket
+#   NetExec   Windows and AD testing (nxc)      BSD-2-Clause  Pennyw0rth/NetExec
+#
+# Built by docker-compose.lamplighter.yml, which builds ARTEX's image first and
+# passes it in as ARTEX_IMAGE. Alone:
+#   docker build -t artex:local . && docker build -f Dockerfile.lamplighter -t lamplighter:local .
+#
+# Pinning follows ARTEX's Dockerfile: every release file is checked against a
+# SHA-256 written here, per architecture, and the git checkouts against a commit.
+# The digests were computed from the downloads on 2026-11-22 and matched the
+# digests GitHub publishes for each file (gau's against its checksums file).
+# Versions: the newest release at least two weeks old on 2026-11-22. Opengrep
+# ships a single executable rather than an archive, so it skips fetch().
+
+ARG ARTEX_IMAGE=artex:local
+
+# ------------------------------------------------------- third-party tools ---
+FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS tools
+ARG TARGETARCH
+ARG NAABU_VERSION=v2.7.0
+ARG NAABU_SHA256_AMD64=0cc77c0ca32d2f519ffbaa7665bb0e7c88c40753ab22f03551d453a1a823e9f0
+ARG NAABU_SHA256_ARM64=e88af9bbfd777e2ffab6f84696747ba74de98fafeda882c078d158a610dbd86e
+ARG TLSX_VERSION=v1.4.0
+ARG TLSX_SHA256_AMD64=05628cec246e292e2f9afc6e7bc5de95aaa0fbe78fd556d5ad220b9f4702d364
+ARG TLSX_SHA256_ARM64=b757125d94c7d0e1f1f109534f0ed88d2a4b1c3856e1fa35efc1ef9e36781b0e
+ARG GAU_VERSION=v2.2.4
+ARG GAU_SHA256_AMD64=10e2e248c37cafb0be3f6d2931125296b95cd4186066d596d47fa417237529a9
+ARG GAU_SHA256_ARM64=c194992df360d3a24e021c6dc5a5a0576cfd769be1d19cccb29adc1d3759637d
+ARG OPENGREP_VERSION=v1.33.1
+ARG OPENGREP_SHA256_AMD64=46e8133cc490f9f50518061590ce2f6be5a08afaeda034471c0ceda4b3899808
+ARG OPENGREP_SHA256_ARM64=d1433f63a90b8bc0b6ad4b498a13b372b856ce9a754a43484ba4920fe2d76dcf
+ARG TESTSSL_VERSION=v3.2.5
+ARG TESTSSL_COMMIT=4f17be931a9d60f3f987975aea8221f1a8eaf7aa
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl git unzip \
+    && rm -rf /var/lib/apt/lists/*
+RUN set -eux; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) PD_ARCH=amd64; OG_ARCH=x86; \
+             NAABU_SUM="$NAABU_SHA256_AMD64"; TLSX_SUM="$TLSX_SHA256_AMD64"; \
+             GAU_SUM="$GAU_SHA256_AMD64"; OPENGREP_SUM="$OPENGREP_SHA256_AMD64" ;; \
+      arm64) PD_ARCH=arm64; OG_ARCH=aarch64; \
+             NAABU_SUM="$NAABU_SHA256_ARM64"; TLSX_SUM="$TLSX_SHA256_ARM64"; \
+             GAU_SUM="$GAU_SHA256_ARM64"; OPENGREP_SUM="$OPENGREP_SHA256_ARM64" ;; \
+      *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    mkdir -p /out; \
+    verify() { file="$1"; want="$2"; \
+      if [ -z "$want" ]; then echo "no pinned digest for $file" >&2; exit 1; fi; \
+      got="$(sha256sum "$file" | cut -d' ' -f1)"; \
+      if [ "$want" != "$got" ]; then echo "checksum mismatch for $file: want $want got $got" >&2; exit 1; fi; }; \
+    fetch() { base="$1"; asset="$2"; want="$3"; name="$4"; \
+      rm -rf /tmp/t; mkdir -p /tmp/t/x; \
+      curl -fsSL "$base/$asset" -o "/tmp/t/$asset"; \
+      verify "/tmp/t/$asset" "$want"; \
+      case "$asset" in *.zip) unzip -q "/tmp/t/$asset" -d /tmp/t/x ;; *) tar -xzf "/tmp/t/$asset" -C /tmp/t/x ;; esac; \
+      find /tmp/t/x -type f -name "$name" -exec install -m 0755 {} /out/ \; ; \
+      [ -x "/out/$name" ] || { echo "$name not found in $asset" >&2; exit 1; }; \
+      rm -rf /tmp/t; }; \
+    gh="https://github.com"; \
+    fetch "$gh/projectdiscovery/naabu/releases/download/$NAABU_VERSION" \
+      "naabu_${NAABU_VERSION#v}_linux_${PD_ARCH}.zip" "$NAABU_SUM" naabu; \
+    fetch "$gh/projectdiscovery/tlsx/releases/download/$TLSX_VERSION" \
+      "tlsx_${TLSX_VERSION#v}_linux_${PD_ARCH}.zip" "$TLSX_SUM" tlsx; \
+    fetch "$gh/lc/gau/releases/download/$GAU_VERSION" \
+      "gau_${GAU_VERSION#v}_linux_${PD_ARCH}.tar.gz" "$GAU_SUM" gau; \
+    curl -fsSL "$gh/opengrep/opengrep/releases/download/$OPENGREP_VERSION/opengrep_manylinux_${OG_ARCH}" -o /tmp/opengrep; \
+    verify /tmp/opengrep "$OPENGREP_SUM"; \
+    install -m 0755 /tmp/opengrep /out/opengrep; rm -f /tmp/opengrep; \
+    git clone --quiet --depth 1 --branch "$TESTSSL_VERSION" https://github.com/testssl/testssl.sh /opt/testssl.sh; \
+    commit="$(git -C /opt/testssl.sh rev-parse HEAD)"; \
+    if [ "$commit" != "$TESTSSL_COMMIT" ]; then echo "testssl.sh commit mismatch: want $TESTSSL_COMMIT got $commit" >&2; exit 1; fi; \
+    rm -rf /opt/testssl.sh/.git
+
+# ---------------------------------------------------------------- NetExec ---
+# NetExec has no PyPI package or release files: pip builds it from the commit its
+# v1.5.1 tag points at. Two things keep that from working as a plain pip install:
+#
+# - Its pyproject takes four dependencies (Certipy, Impacket, oscrypto, NfsClient)
+#   from git branches without a commit, and those branches move: on 2026-11-22
+#   Certipy's no longer built a package named certipy-ad and the install failed.
+#   The requirements are rebuilt from that commit's pyproject with each git
+#   dependency pinned to the commit its poetry.lock records, every PyPI package is
+#   constrained to the lock's version, and NetExec itself goes in with --no-deps.
+# - aardwolf (RDP), at the lock's 0.2.13, publishes no arm64 wheel and needs Rust
+#   to build. This stage starts from ARTEX's image, so the venv matches the
+#   runtime's Python exactly, adds the official Rust toolchain and a C compiler,
+#   and the runtime copies only /opt/netexec: no compiler ships.
+FROM rust:1.91.1-slim-bookworm AS rust
+
+FROM ${ARTEX_IMAGE} AS netexec
+COPY --from=rust /usr/local/cargo /usr/local/cargo
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential pkg-config libssl-dev libffi-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustc --version
+ARG NETEXEC_VERSION=v1.5.1
+ARG NETEXEC_COMMIT=c7dc286ba65daf10402cdc470e531b84e6d3d911
+RUN set -eux; \
+    raw="https://raw.githubusercontent.com/Pennyw0rth/NetExec/${NETEXEC_COMMIT}"; \
+    mkdir -p /tmp/nxc; \
+    curl -fsSL "$raw/pyproject.toml" -o /tmp/nxc/pyproject.toml; \
+    curl -fsSL "$raw/poetry.lock" -o /tmp/nxc/poetry.lock; \
+    python - <<'PY'
+import tomllib
+project = tomllib.load(open("/tmp/nxc/pyproject.toml", "rb"))
+lock = tomllib.load(open("/tmp/nxc/poetry.lock", "rb"))
+git = {p["name"].lower(): p["source"]["resolved_reference"]
+       for p in lock["package"] if p.get("source", {}).get("type") == "git"}
+with open("/tmp/nxc/requirements.txt", "w") as req:
+    for dep in project["project"]["dependencies"]:
+        if " @ git+" in dep:
+            name, url = (part.strip() for part in dep.split(" @ ", 1))
+            dep = f"{name} @ {url}@{git[name.lower()]}"
+        print(dep, file=req)
+with open("/tmp/nxc/constraints.txt", "w") as con:
+    for p in lock["package"]:
+        if p["name"].lower() not in git:
+            print(f'{p["name"]}=={p["version"]}', file=con)
+PY
+RUN set -eux; \
+    cat /tmp/nxc/requirements.txt; \
+    python -m venv /opt/netexec; \
+    /opt/netexec/bin/pip install --no-cache-dir -r /tmp/nxc/requirements.txt -c /tmp/nxc/constraints.txt; \
+    /opt/netexec/bin/pip install --no-cache-dir --no-deps "netexec @ git+https://github.com/Pennyw0rth/NetExec@${NETEXEC_COMMIT}"; \
+    /opt/netexec/bin/pip check; \
+    /opt/netexec/bin/nxc --version | grep -q "^${NETEXEC_VERSION#v} "
+
+# ---------------------------------------------------------------- runtime ---
+FROM ${ARTEX_IMAGE}
+ARG TARGETARCH
+# libpcap for naabu; openssl, hexdump (bsdextrautils) and ps (procps) for testssl.sh.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libpcap0.8 openssl bsdextrautils procps \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=tools /out/ /usr/local/bin/
+COPY --from=tools /opt/testssl.sh /opt/testssl.sh
+COPY --from=netexec /opt/netexec /opt/netexec
+RUN set -eux; \
+    ln -s /opt/testssl.sh/testssl.sh /usr/local/bin/testssl.sh; \
+    ln -s /opt/testssl.sh/testssl.sh /usr/local/bin/testssl; \
+    naabu -version; tlsx -version; gau --version; opengrep --version; \
+    testssl.sh --version >/dev/null
+
+# Impacket from PyPI in its own venv, like ARTEX's bbot. Its example scripts
+# (psexec.py, secretsdump.py, GetUserSPNs.py, ...) are linked into /usr/local/bin.
+ARG IMPACKET_VERSION=0.13.1
+RUN set -eux; \
+    python -m venv /opt/impacket; \
+    /opt/impacket/bin/pip install --no-cache-dir "impacket==${IMPACKET_VERSION}"; \
+    for f in /opt/impacket/bin/*.py; do ln -s "$f" "/usr/local/bin/$(basename "$f")"; done; \
+    secretsdump.py -h >/dev/null; psexec.py -h >/dev/null
+
+# NetExec, built in the netexec stage above. Importing it writes ~/.nxc on first
+# use; that belongs in the executor's home at run time, so root's copy is removed.
+RUN set -eux; \
+    ln -s /opt/netexec/bin/nxc /usr/local/bin/nxc; \
+    ln -s /opt/netexec/bin/netexec /usr/local/bin/netexec; \
+    ln -s /opt/netexec/bin/nxcdb /usr/local/bin/nxcdb; \
+    /opt/netexec/bin/python -c "import nxc.netexec"; \
+    rm -rf /root/.nxc
+
+# As in ARTEX's image: no setuid or setgid programs an agent process could use to
+# regain root.
+RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} +

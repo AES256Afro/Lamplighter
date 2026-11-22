@@ -1,0 +1,27 @@
+# Lamplighter's overlay on ARTEX's docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.lamplighter.yml up -d --build
+#
+# The artex service (the name stays ARTEX's; see docs/LAMPLIGHTER.md) runs
+# lamplighter:local, built from Dockerfile.lamplighter on top of ARTEX's image.
+# ARTEX's image is built from ./Dockerfile by the artex-image service, which only
+# builds: scale 0 keeps it from starting. (A profile would hide it from the
+# additional_contexts reference, which Compose then rejects.)
+services:
+  artex:
+    build:
+      context: .
+      dockerfile: Dockerfile.lamplighter
+      args:
+        ARTEX_IMAGE: artex-image
+      additional_contexts:
+        artex-image: service:artex-image
+    image: lamplighter:local
+
+  artex-image:
+    build:
+      context: .
+      args:
+        ARTEX_VERSION: ${ARTEX_VERSION:-dev}
+    image: artex:local
+    scale: 0

@@ -57,6 +57,8 @@ Upstream never edits these, so they never conflict.
 | `docs/LAMPLIGHTER.md` | This file |
 | `docs/LAMPLIGHTER-PLAN.md` | The fork plan, approved 2026-11-22 |
 | `web/src/lamplighter/notify-kinds.ts` | The notifier kinds the page hides (patch 6) |
+| `Dockerfile.lamplighter` | Patch 11: ARTEX's image plus naabu 2.7.0, tlsx 1.4.0, gau 2.2.4, Opengrep 1.33.1, testssl.sh 3.2.5, Impacket 0.13.1 and NetExec 1.5.1, each pinned by SHA-256 or commit |
+| `docker-compose.lamplighter.yml` | Patch 11: builds ARTEX's image (service `artex-image`, scale 0) and runs `lamplighter:local` as the `artex` service |
 
 ## Settings outside the files
 
@@ -67,3 +69,18 @@ Upstream never edits these, so they never conflict.
 | GitHub, `AES256Afro/norma-mirror` | Private mirror of `github.com/BaaRai/Norma` (branches and tags; Norma has no workflows). `go.mod` still uses `replace github.com/Autumn-27/norma => github.com/BaaRai/Norma v0.4.11`; switch to the mirror only if BaaRai/Norma disappears | 2026-11-22 |
 | GitHub, `AES256Afro/Lamplighter` | About text: "Lamplighter: self-hosted multi-agent penetration testing. Built on ARTEX (github.com/BaaRai/ARTEX), AGPL-3.0." | 2026-11-22 |
 | Git remote `upstream` | `github.com/BaaRai/ARTEX`, pushes disabled. ARTEX's tags are never pushed to `origin` | 2026-11-22 |
+
+## Running it
+
+```
+docker compose -f docker-compose.yml -f docker-compose.lamplighter.yml up -d --build
+```
+
+`lamplighter:local` is 8.97 GB on this computer (arm64), against 7.98 GB for ARTEX's image,
+measured 2026-11-22. NetExec is built in its own stage with a Rust toolchain, because
+aardwolf, which it needs, publishes no arm64 wheel; only `/opt/netexec` reaches the final image.
+
+A model on LM Studio or Ollama needs no API key. ARTEX's `openai` format refuses a profile without
+a key (`agent/provider.go`, `NeedsAPIKey`); its `ollama` format is the keyless one, speaks the
+OpenAI protocol and appends `/v1` to the base URL, so it also fits LM Studio, vLLM and llama.cpp.
+
