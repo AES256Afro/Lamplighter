@@ -139,3 +139,13 @@ none unbinds its agents. Side questions choose a profile per question and have n
   default Ollama address; added ones pass ARTEX's model URL guard, so a private one must also be in
   `ARTEX_LLM_PRIVATE_ENDPOINTS`. Profiles it creates use the keyless `ollama` format.
 
+Cost notes, measured 2026-11-22 with the planner on Claude Sonnet 5.5 and workers on Qwen 3.5 9B:
+
+- ARTEX's run budget (`ARTEX_TASK_BUDGET_TOKENS`) is global and counts every token in a task,
+  local ones too. One Qwen worker step on Juice Shop used 46 calls and 1,314,427 input tokens,
+  so a 1,000,000 cap stopped that task (task 5) before its planner's next round. A cap meant for
+  hosted spend only works when the workers are not local.
+- Escalation spends frontier credits without asking. In task 5 a Qwen step that wrote nothing
+  escalated and Claude finished it in 3 calls (89,874 input tokens). In task 6, where the worker's
+  local server was down on purpose, the whole task cost 15 Claude calls and 318,722 input tokens.
+
