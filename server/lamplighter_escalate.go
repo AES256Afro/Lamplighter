@@ -14,6 +14,10 @@ package server
 //
 // The escalated run resumes the step's transcript (agent.Worker resumes a
 // re-run intent), so the frontier model sees what the local model tried.
+//
+// A task that has reached the hosted-token cap is not escalated to a hosted
+// frontier profile (lamplighter_hostedcap.go); an escalated run that reaches
+// the cap has its next call refused by the same gate as every other call.
 
 import (
 	"context"
@@ -115,6 +119,24 @@ func (e *Engine) lamplighterEscalate(workCtx, taskCtx context.Context, t *Task, 
 	}
 	if p, perr := e.m.pg.ProfileByID(frontier); perr != nil || p == nil {
 		log.Printf("[lamplighter] task %s intent #%d: frontier profile #%d is missing; not escalating", t.ID, intent.ID, frontier)
+		return reason, wrote, err
+	}
+	// Hosted-token cap (lamplighter_hostedcap.go): a frontier profile that is
+	// hosted gets no escalation once the task has reached the cap.
+	if check, refuse, cerr := hostedCapFor(e.m.pg, t.ID, frontier); cerr != nil {
+		log.Printf("[lamplighter] task %s intent #%d: cannot read the hosted-token cap, escalating: %v", t.ID, intent.ID, cerr)
+	} else if refuse {
+		note := fmt.Sprintf("Lamplighter: not escalated to the frontier tier (profile #%d): %s, but the task has reached the hosted-token cap (%s of %s hosted tokens).",
+			frontier, why, groupDigits(check.Tokens), groupDigits(check.Cap))
+		meta, _ := json.Marshal(map[string]any{
+			"lamplighter":         "escalation_capped",
+			"local_profile_id":    *workerProfile,
+			"frontier_profile_id": frontier,
+			"cap":                 check.Cap,
+			"hosted_tokens":       check.Tokens,
+		})
+		emit(db.Activity{Kind: "text", Summary: note, Detail: note, Metadata: meta})
+		log.Printf("[lamplighter] task %s intent #%d (%s): %s", t.ID, intent.ID, name, note)
 		return reason, wrote, err
 	}
 	summary := fmt.Sprintf("Lamplighter: escalated to the frontier tier (profile #%d): %s and ended %s.",

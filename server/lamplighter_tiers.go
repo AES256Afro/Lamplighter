@@ -268,4 +268,6 @@ func (s *Server) registerLamplighterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/lamplighter/model-addresses", s.lamplighterPutModelAddresses)
 	mux.HandleFunc("POST /api/lamplighter/find-models", s.lamplighterFindModels)
 	mux.HandleFunc("POST /api/lamplighter/find-models/profiles", s.lamplighterCreateFoundProfiles)
+	mux.HandleFunc("GET /api/lamplighter/hosted-cap", s.lamplighterGetHostedCap)
+	mux.HandleFunc("PUT /api/lamplighter/hosted-cap", s.lamplighterPutHostedCap)
 }
