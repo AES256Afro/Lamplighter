@@ -220,6 +220,9 @@ func (r *taskLLMRuntime) currentFor(ctx context.Context) (taskLLMSelection, erro
 	r.s.syncTaskLLMState(pt)
 	t, _ := r.s.m.Task(r.taskID)
 	sel := taskLLMSelection{task: t, revision: pt.LLMChainRevision}
+	if over, ok := r.lamplighterOverride(ctx, sel); ok { // Lamplighter: escalated run (lamplighter_escalate.go)
+		return over, nil
+	}
 	if prov, cfg, id, ok := r.s.agentBindingProvider(r.agentKey); ok {
 		sel.provider, sel.retry = prov, cfg.Retry
 		sel.healthProfileID = healthIDFor(prov, id)

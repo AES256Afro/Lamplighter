@@ -1283,6 +1283,11 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		}
 		e.EndLLMCall(t.ID)
 	}
+	// Lamplighter: an empty step on a local tier runs once more on the frontier tier (lamplighter_escalate.go).
+	reason, wrote, err = e.lamplighterEscalate(workCtx, ectx, t, name, intent, hasChatMessage, reason, wrote, err, taskEmit,
+		func(ctx context.Context) (harness.TerminalReason, agent.WriteCounts, error) {
+			return worker.Execute(ctx, name, wTaskID, e.m.assets, t.Store, intent, hooks, emit, e.m.enrich, t.NotifyFinding)
+		})
 	stopHeartbeat() // no longer busy: the state writes below follow within the just-renewed claim
 	if meter != nil {
 		meter.Finish() // feeds the per-worker cost estimate
