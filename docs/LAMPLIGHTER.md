@@ -49,6 +49,7 @@ and renaming them would conflict on every merge:
 | P1 | `server/engine.go` | `runIntent` calls `e.lamplighterEscalate(...)` after the model_error reruns, before `stopHeartbeat()` | Escalation: reruns an empty local-tier step once on the frontier profile |
 | P1 | `server/engine.go` | `runIntent` builds `repeat := e.lamplighterRepeatGuard(t.Guard.Hooks(), label, taskEmit)` and sets `steerHooks.inner` to `repeat` instead of `t.Guard.Hooks()`; its four `worker.Execute`/`ExecuteWithMessage` calls take `repeat.run(workCtx)` instead of `workCtx`; the `lamplighterEscalate` call passes `repeat` | Repeat guard: refuses, then ends, a worker run that keeps making one tool call. It ends the run through a child context that only the guard cancels, so ARTEX does not read the end as a pause or a planner kill, and escalation still applies |
 | P1 | `web/src/navigation/sidebar/sidebar-items.ts` | Imports `@/lamplighter/nav` and spreads `lamplighterSystemItems` after the LLM entry | System > Model tiers in the menu |
+| P1 | `server/task_llm.go` | `streamHooks`: `current` returns `r.lamplighterHostedGate(r.currentFor(ctx))` instead of `r.currentFor(ctx)` | Hosted-token cap: refuses a task's calls to hosted profiles once the task has reached the cap, before anything is sent |
 
 Strings Lamplighter changes are plain text, not `t()` calls. The page is English only (patch 7), and
 `npm run test:i18n` requires every `t()` key to exist in `tr.json` and `zh-CN.json`, which stay as
@@ -65,14 +66,16 @@ Upstream never edits these, so they never conflict.
 | `web/src/lamplighter/notify-kinds.ts` | The notifier kinds the page hides (patch 6) |
 | `Dockerfile.lamplighter` | Patch 11: ARTEX's image plus naabu 2.7.0, tlsx 1.4.0, gau 2.2.4, Opengrep 1.33.1, testssl.sh 3.2.5, Impacket 0.13.1 and NetExec 1.5.1, each pinned by SHA-256 or commit |
 | `docker-compose.lamplighter.yml` | Patch 11: builds ARTEX's image (service `artex-image`, scale 0) and runs `lamplighter:local` as the `artex` service |
-| `server/lamplighter_tiers.go` | Phase 1: tier settings, the bindings a save writes, the fallback switches, the repeat limit, `GET/PUT /api/lamplighter/tiers`, and the route hook |
-| `server/lamplighter_escalate.go` | Phase 1: the escalation rule (`decideEscalation`), the per-run override and the engine step |
+| `server/lamplighter_tiers.go` | Phase 1: tier settings, the bindings a save writes, the fallback switches, the repeat limit, `GET/PUT /api/lamplighter/tiers`, and the route hook (which also registers the hosted-cap routes) |
+| `server/lamplighter_escalate.go` | Phase 1: the escalation rule (`decideEscalation`), the per-run override and the engine step, which does not escalate to a hosted frontier profile once the task has reached the hosted-token cap |
 | `server/lamplighter_repeat.go` | Phase 1: the repeat guard |
 | `server/lamplighter_models.go` | Phase 1: Find models: fixed and added addresses, the guarded probe, profile creation |
+| `server/lamplighter_hostedcap.go` | Hosted-token cap: the setting, hosted tokens from `llm_usage`, the gate (`lamplighterHostedGate`), the task's activity note, `GET/PUT /api/lamplighter/hosted-cap` |
 | `server/lamplighter_test.go` | Phase 1 tests; `TestWriteLamplighterTiers` needs PostgreSQL |
 | `server/lamplighter_repeat_test.go` | Repeat guard tests; `TestRepeatGuardEndsWorkerStep` and `TestRepeatGuardThenEscalation` run a worker step and need PostgreSQL |
-| `web/src/lamplighter/api.ts`, `web/src/lamplighter/nav.ts` | Phase 1: API client and the menu entry |
-| `web/src/app/(main)/system/tiers/page.tsx` | Phase 1: the Model tiers page, with Find models and the repeat limit |
+| `server/lamplighter_hostedcap_test.go` | Hosted-token cap tests; `TestLamplighterHostedCapGate`, `TestLamplighterEscalationHostedCap` and `TestLamplighterHostedCapAPI` need PostgreSQL |
+| `web/src/lamplighter/api.ts`, `web/src/lamplighter/nav.ts` | Phase 1: API client (tiers, Find models, hosted-token cap) and the menu entry |
+| `web/src/app/(main)/system/tiers/page.tsx` | Phase 1: the Model tiers page, with the hosted-token cap, Find models and the repeat limit |
 
 ## Settings outside the files
 
@@ -162,8 +165,57 @@ Cost notes, measured 2026-11-22 with the planner on Claude Sonnet 5.5 and worker
 - ARTEX's run budget (`ARTEX_TASK_BUDGET_TOKENS`) is global and counts every token in a task,
   local ones too. One Qwen worker step on Juice Shop used 46 calls and 1,314,427 input tokens,
   so a 1,000,000 cap stopped that task (task 5) before its planner's next round. A cap meant for
-  hosted spend only works when the workers are not local.
+  hosted spend only works when the workers are not local. The hosted-token cap (next section)
+  counts hosted calls only.
 - Escalation spends frontier credits without asking. In task 5 a Qwen step that wrote nothing
   escalated and Claude finished it in 3 calls (89,874 input tokens). In task 6, where the worker's
   local server was down on purpose, the whole task cost 15 Claude calls and 318,722 input tokens.
 
+
+## Hosted-token cap
+
+System > Model tiers sets **hosted tokens per task**; 0 turns it off. It is stored in the settings
+row `lamplighter_hosted_tokens_per_task` and read before every call, so a change applies to the
+next call of every running task. It counts only calls served by profiles in the `anthropic`,
+`openai` and `openai-responses` formats. Calls to `ollama`-format profiles (LM Studio, Ollama and
+other local servers) are neither counted nor refused. The format decides, not the address: an
+`openai`-format profile pointed at a local server counts as hosted.
+
+- **Counting.** A task's hosted tokens are the input plus output tokens of its `llm_usage` rows
+  whose `profile_name` is a profile now in a hosted format, over every agent lane. Input plus
+  output is the sum ARTEX's own budget uses (`TaskLLMSpend`). ARTEX writes one row per call, named
+  after the profile that served it (a failover-chain member included), so the count survives a
+  restart. Rows of a profile that is renamed, deleted or switched to `ollama` stop counting.
+- **Refusing.** Before each call by a task's goals, planner, main agent or worker, an escalated
+  run included, Lamplighter reads the cap. Once the task's hosted tokens are at or over it, a call
+  whose profile is hosted is refused before anything is sent. The refusal is not a provider
+  failure: no same-provider retry, no breaker trip, no move along the task's profile chain, and a
+  worker step it ends is not rerun as a model error. In a failover chain (Fallback on, or ARTEX's
+  pool for the active profile) the hosted profiles are skipped and the chain's local profiles serve
+  the call; a chain with no local profile is refused.
+- **Overshoot.** The cap is checked before each call, so the call that crosses it completes, and
+  calls running at the same time can each cross it.
+- **Escalation** is not started when the frontier profile is hosted and the task has reached the
+  cap; the step's activity says so, with the tokens used and the cap. An escalated run that reaches
+  the cap mid-run has its next call refused.
+- **Record.** The first refused or skipped hosted call at a given cap writes one note in the task's
+  activity (worker `system`): hosted tokens used, the number of calls, the cap, and that local
+  calls continue. Raising the cap and reaching it again writes another; so does the first refusal
+  after a restart. Every refusal is logged as `[lamplighter] task N: refused a call by agent …`.
+- **What the task does then.** Local worker steps already queued still run. A planner on a hosted
+  profile with no local fallback has every round refused, so it plans no new steps: a task with a
+  timeout settles at its deadline as ARTEX does, one without waits. After the cap is raised, the
+  planner's next round plans again. Rounds start on triggers such as a worker finishing, and at
+  the planner heartbeat, 10 minutes unless the task sets longer.
+- **Not refused.** Calls outside those four task runtimes: side questions, the reporter and
+  retester conversations, the intercept judge. A side question about a task records the task's id,
+  so its hosted tokens count toward that task. An environment-only configuration (no profile) is
+  neither counted nor refused.
+- ARTEX's `ARTEX_TASK_BUDGET_TOKENS` is separate and still counts every token, local ones too.
+  Leave it unset to cap only hosted spend.
+
+Measured 2026-11-22 with the cap's own query on this Mac's database: task 5 used 123,527 hosted
+tokens in 6 calls (121,216 input and 2,311 output, Claude Sonnet 5.5, profile #4), and task 6
+used 321,531 in 15 calls (318,722 input, 2,809 output). A hosted cap of 1,000,000 would have
+stopped neither. ARTEX's budget at 1,000,000 stopped task 5 because it counts Qwen's calls too;
+the task's Qwen rows total 71 calls and 1,911,964 input tokens.

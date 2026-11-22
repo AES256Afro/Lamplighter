@@ -1,7 +1,8 @@
 "use client";
 
-// Lamplighter: Model tiers and Find models (docs/LAMPLIGHTER-PLAN.md section 5).
-// Saving the tiers writes the same agent bindings as System > Agents; Find models
+// Lamplighter: Model tiers, the hosted-token cap and Find models (docs/LAMPLIGHTER-PLAN.md
+// section 5, docs/LAMPLIGHTER.md). Saving the tiers writes the same agent bindings as
+// System > Agents; the cap limits each task's tokens on hosted profiles; Find models
 // asks a fixed list of model servers, plus the ones added here, what they serve.
 
 import * as React from "react";
@@ -64,6 +65,21 @@ function parseRepeat(text: string): number | null {
   return Number.isInteger(n) ? n : null;
 }
 
+// parseTokenCount reads a whole number of tokens, allowing 1,000,000 or 1_000_000.
+// Returns null for anything else.
+function parseTokenCount(text: string): number | null {
+  const s = text.replace(/[\s,_]/g, "");
+  if (!/^\d+$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+const formatTokens = (n: number) => n.toLocaleString("en-US");
+
+// orList writes ["a", "b", "c"] as "a, b or c".
+const orList = (items: string[]) =>
+  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+
 export default function ModelTiersPage() {
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [view, setView] = React.useState<TiersView | null>(null);
@@ -78,6 +94,11 @@ export default function ModelTiersPage() {
   const [results, setResults] = React.useState<ModelSourceResult[] | null>(null);
   const [picked, setPicked] = React.useState<Set<string>>(new Set());
   const [creating, setCreating] = React.useState(false);
+
+  const [capSaved, setCapSaved] = React.useState<number | null>(null);
+  const [capText, setCapText] = React.useState("");
+  const [hostedFormats, setHostedFormats] = React.useState<string[]>([]);
+  const [savingCap, setSavingCap] = React.useState(false);
 
   const loadProfiles = React.useCallback(() => {
     api
@@ -103,6 +124,14 @@ export default function ModelTiersPage() {
         setAddedText(a.added.join("\n"));
       })
       .catch((e) => toast.error(`Failed to load model addresses: ${errorText(e)}`));
+    lamplighterApi
+      .hostedCap()
+      .then((c) => {
+        setCapSaved(c.tokens_per_task);
+        setCapText(String(c.tokens_per_task));
+        setHostedFormats(c.hosted_formats);
+      })
+      .catch((e) => toast.error(`Failed to load the hosted-token cap: ${errorText(e)}`));
   }, [loadProfiles]);
 
   const profileName = (id: number | null | undefined) => {
@@ -137,6 +166,26 @@ export default function ModelTiersPage() {
       toast.error(`Failed to save tiers: ${errorText(e)}`);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function saveCap() {
+    const n = parseTokenCount(capText);
+    if (n === null) {
+      toast.error("Enter a whole number of tokens, 0 or more");
+      return;
+    }
+    setSavingCap(true);
+    try {
+      const c = await lamplighterApi.saveHostedCap(n);
+      setCapSaved(c.tokens_per_task);
+      setCapText(String(c.tokens_per_task));
+      setHostedFormats(c.hosted_formats);
+      toast.success(c.tokens_per_task === 0 ? "Hosted-token cap off" : `Hosted-token cap: ${formatTokens(c.tokens_per_task)} per task`);
+    } catch (e) {
+      toast.error(`Failed to save the hosted-token cap: ${errorText(e)}`);
+    } finally {
+      setSavingCap(false);
     }
   }
 
@@ -201,6 +250,12 @@ export default function ModelTiersPage() {
 
   const dirty = view && draft && JSON.stringify(view.tiers) !== JSON.stringify(draft);
   const agents = view?.agents ?? [];
+  const capParsed = parseTokenCount(capText);
+  const capDirty = capSaved !== null && capParsed !== capSaved;
+  const hostedProfiles = profiles.filter((p) => hostedFormats.includes(p.format));
+  const localProfiles = profiles.filter((p) => !hostedFormats.includes(p.format));
+  const profileList = (ps: LLMProfile[]) =>
+    ps.length === 0 ? "none" : ps.map((p) => `${p.name} (#${p.id}, ${p.format})`).join("; ");
 
   return (
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
@@ -347,6 +402,62 @@ export default function ModelTiersPage() {
               {saving ? "Saving…" : "Save tiers"}
             </Button>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Hosted-token cap</CardTitle>
+          <CardDescription>
+            Hosted tokens per task: input plus output tokens of the calls served by profiles in the{" "}
+            {orList(hostedFormats) || "hosted"} format. Calls to ollama-format profiles, the local servers, are not
+            counted. {capSaved === 0 ? "Off." : capSaved ? `Now ${formatTokens(capSaved)} per task.` : ""}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <div className="grid gap-2 md:grid-cols-[14rem_1fr] md:items-start">
+            <div>
+              <Label htmlFor="hosted-cap" className="font-medium">
+                Hosted tokens per task
+              </Label>
+              <p className="text-muted-foreground text-xs">0 turns the cap off.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                id="hosted-cap"
+                className="w-full font-mono md:w-48"
+                inputMode="numeric"
+                placeholder="1000000"
+                value={capText}
+                aria-invalid={capText !== "" && capParsed === null}
+                onChange={(e) => setCapText(e.target.value)}
+              />
+              <Button onClick={saveCap} disabled={savingCap || !capDirty || capParsed === null}>
+                {savingCap ? "Saving…" : "Save cap"}
+              </Button>
+              {capParsed !== null && capParsed > 0 && (
+                <span className="text-muted-foreground text-xs">{formatTokens(capParsed)} tokens</span>
+              )}
+            </div>
+          </div>
+          <div className="grid gap-1 text-xs">
+            <p>
+              <span className="font-medium">Counted:</span>{" "}
+              <span className="text-muted-foreground">{profileList(hostedProfiles)}</span>
+            </p>
+            <p>
+              <span className="font-medium">Not counted:</span>{" "}
+              <span className="text-muted-foreground">{profileList(localProfiles)}</span>
+            </p>
+          </div>
+          <p className="text-muted-foreground text-xs">
+            When a task reaches the cap, its calls to hosted profiles are refused, escalation included, and its activity
+            records why. A failover chain skips its hosted profiles and tries its local ones. Calls to local profiles
+            continue, so queued local worker steps still run; a planner whose only profile is hosted stops planning.
+            The cap is checked before each call, so the call that crosses it is completed. Raising the cap lets the
+            task&apos;s next call through.
+            ARTEX_TASK_BUDGET_TOKENS is separate and counts every token, local ones too.
+          </p>
         </CardContent>
       </Card>
 

@@ -1,4 +1,4 @@
-// Lamplighter's API calls: model tiers and Find models (server/lamplighter_*.go).
+// Lamplighter's API calls: model tiers, Find models and the hosted-token cap (server/lamplighter_*.go).
 // Uses ARTEX's authenticated fetch helper, so errors and sign-in behave the same.
 import { http } from "@/lib/api";
 
@@ -59,6 +59,12 @@ export interface CreatedProfile {
   existing: boolean;
 }
 
+// Hosted-token cap (server/lamplighter_hostedcap.go): tokens per task, 0 = off.
+export interface HostedCap {
+  tokens_per_task: number;
+  hosted_formats: string[];
+}
+
 const json = (body: unknown) => ({
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
@@ -73,4 +79,7 @@ export const lamplighterApi = {
   findModels: () => http<{ results: ModelSourceResult[] }>("/lamplighter/find-models", { method: "POST" }),
   createProfiles: (items: { address: string; model: string }[]) =>
     http<{ profiles: CreatedProfile[] | null }>("/lamplighter/find-models/profiles", { method: "POST", ...json({ items }) }),
+  hostedCap: () => http<HostedCap>("/lamplighter/hosted-cap"),
+  saveHostedCap: (tokensPerTask: number) =>
+    http<HostedCap>("/lamplighter/hosted-cap", { method: "PUT", ...json({ tokens_per_task: tokensPerTask }) }),
 };
