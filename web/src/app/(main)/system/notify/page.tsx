@@ -305,7 +305,7 @@ export default function NotifyPage() {
         <div>
           <h1 className="text-xl font-semibold tracking-tight">{t("Notifications")}</h1>
           <p className="text-muted-foreground text-sm">
-            {t("Push findings to DingTalk / Feishu / WeCom and other channels · each channel has its own delivery timing and filter rules")}
+            {"Push findings to a webhook, Telegram or email · each channel has its own delivery timing and filter rules"}
           </p>
         </div>
         {meta && (
