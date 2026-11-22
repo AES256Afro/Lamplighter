@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -51,10 +52,23 @@ function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+// The repeat limit field: empty means the server's default (repeat_limit 0).
+function repeatText(limit: number): string {
+  return limit > 0 ? String(limit) : "";
+}
+
+function parseRepeat(text: string): number | null {
+  const t = text.trim();
+  if (t === "") return 0;
+  const n = Number(t);
+  return Number.isInteger(n) ? n : null;
+}
+
 export default function ModelTiersPage() {
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [view, setView] = React.useState<TiersView | null>(null);
   const [draft, setDraft] = React.useState<LamplighterTiers | null>(null);
+  const [repeatField, setRepeatField] = React.useState("");
   const [saving, setSaving] = React.useState(false);
 
   const [fixed, setFixed] = React.useState<string[]>([]);
@@ -79,6 +93,7 @@ export default function ModelTiersPage() {
       .then((v) => {
         setView(v);
         setDraft(v.tiers);
+        setRepeatField(repeatText(v.tiers.repeat_limit));
       })
       .catch((e) => toast.error(`Failed to load tiers: ${errorText(e)}`));
     lamplighterApi
@@ -100,6 +115,14 @@ export default function ModelTiersPage() {
     setDraft((d) => (d ? { ...d, [name]: value === NONE ? null : Number(value) } : d));
   }
 
+  function setRepeat(text: string) {
+    setRepeatField(text);
+    const n = parseRepeat(text);
+    if (n !== null) setDraft((d) => (d ? { ...d, repeat_limit: n } : d));
+  }
+
+  const repeatOn = (draft?.repeat_limit ?? 0) >= 0;
+
   async function saveTiers() {
     if (!draft) return;
     setSaving(true);
@@ -107,6 +130,7 @@ export default function ModelTiersPage() {
       const v = await lamplighterApi.saveTiers(draft);
       setView(v);
       setDraft(v.tiers);
+      setRepeatField(repeatText(v.tiers.repeat_limit));
       toast.success("Tiers saved; agent bindings updated");
       loadProfiles();
     } catch (e) {
@@ -279,6 +303,42 @@ export default function ModelTiersPage() {
                   the frontier profile, continuing its conversation. The step&apos;s activity records why.
                 </span>
               </Label>
+            </div>
+            <div className="flex items-start gap-3">
+              <Switch
+                id="tier-repeat"
+                checked={repeatOn}
+                onCheckedChange={(v) =>
+                  setDraft((d) => (d ? { ...d, repeat_limit: v ? (parseRepeat(repeatField) ?? 0) : -1 } : d))
+                }
+              />
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="tier-repeat" className="flex flex-col items-start gap-1 font-normal">
+                  <span className="font-medium">Stop workers that repeat one call</span>
+                  <span className="text-muted-foreground text-xs">
+                    A worker run may make the same call (same tool, same input) this many times in a row. The next one
+                    is refused with a reminder; the next refusal in that run ends it, so escalation can take the step.
+                    Waiting calls (sleep, TaskOutput, TaskList) are not counted.
+                  </span>
+                </Label>
+                {repeatOn && (
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="tier-repeat-limit"
+                      type="number"
+                      min={2}
+                      max={1000}
+                      className="w-24"
+                      value={repeatField}
+                      placeholder={view ? String(view.repeat_limit_default) : ""}
+                      onChange={(e) => setRepeat(e.target.value)}
+                    />
+                    <Label htmlFor="tier-repeat-limit" className="font-normal text-muted-foreground text-xs">
+                      calls in a row; empty is the default, {view?.repeat_limit_default}
+                    </Label>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 

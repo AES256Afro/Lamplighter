@@ -13,7 +13,9 @@ package server
 //     worker agent is bound to a local one.
 //
 // The escalated run resumes the step's transcript (agent.Worker resumes a
-// re-run intent), so the frontier model sees what the local model tried.
+// re-run intent), so the frontier model sees what the local model tried. It
+// runs under a fresh context from the repeat guard (lamplighter_repeat.go),
+// with the guard's count cleared.
 
 import (
 	"context"
@@ -90,10 +92,12 @@ func decideEscalation(in escalationInput) (profileID int64, why string, ok bool)
 // lamplighterEscalate applies the rule to a finished worker run and, when it
 // holds, runs the step once more on the frontier profile through run. It
 // returns the result the engine should settle: the escalated run's, or the
-// original one unchanged.
+// original one unchanged. repeat is the step's repeat guard: it says whether it
+// ended the local run, and gives the escalated run its context.
 func (e *Engine) lamplighterEscalate(workCtx, taskCtx context.Context, t *Task, name string, intent *db.Node,
 	chatMessage bool, reason harness.TerminalReason, wrote agent.WriteCounts, err error,
-	emit func(db.Activity), run func(context.Context) (harness.TerminalReason, agent.WriteCounts, error),
+	emit func(db.Activity), repeat *lamplighterRepeat,
+	run func(context.Context) (harness.TerminalReason, agent.WriteCounts, error),
 ) (harness.TerminalReason, agent.WriteCounts, error) {
 	if e.m == nil || e.m.pg == nil {
 		return reason, wrote, err
@@ -117,8 +121,9 @@ func (e *Engine) lamplighterEscalate(workCtx, taskCtx context.Context, t *Task, 
 		log.Printf("[lamplighter] task %s intent #%d: frontier profile #%d is missing; not escalating", t.ID, intent.ID, frontier)
 		return reason, wrote, err
 	}
+	localByGuard := repeat.endedRun()
 	summary := fmt.Sprintf("Lamplighter: escalated to the frontier tier (profile #%d): %s and ended %s.",
-		frontier, why, endedLabel(reason, err))
+		frontier, why, endedLabel(reason, err, localByGuard))
 	meta, _ := json.Marshal(map[string]any{
 		"lamplighter":         "escalation",
 		"local_profile_id":    *workerProfile,
@@ -126,22 +131,28 @@ func (e *Engine) lamplighterEscalate(workCtx, taskCtx context.Context, t *Task, 
 		"local_reason":        string(reason),
 		"local_error":         errString(err),
 		"local_wrote":         map[string]int{"facts": wrote.Facts, "assets": wrote.Assets, "findings": wrote.Findings},
+		"local_repeat_guard":  localByGuard,
 	})
 	emit(db.Activity{Kind: "text", Summary: summary, Detail: summary, Metadata: meta})
 	log.Printf("[lamplighter] task %s intent #%d (%s): %s", t.ID, intent.ID, name, summary)
 
 	e.BeginLLMCall(t.ID)
-	reason2, wrote2, err2 := run(withLamplighterEscalation(workCtx, frontier))
+	reason2, wrote2, err2 := run(repeat.run(withLamplighterEscalation(workCtx, frontier)))
 	e.EndLLMCall(t.ID)
 
-	result := fmt.Sprintf("Lamplighter: the escalated run on profile #%d ended %s and wrote back %s.", frontier, endedLabel(reason2, err2), wrote2)
+	result := fmt.Sprintf("Lamplighter: the escalated run on profile #%d ended %s and wrote back %s.",
+		frontier, endedLabel(reason2, err2, repeat.endedRun()), wrote2)
 	emit(db.Activity{Kind: "text", Summary: result, Detail: result})
 	log.Printf("[lamplighter] task %s intent #%d (%s): %s", t.ID, intent.ID, name, result)
 	return reason2, wrote2, err2
 }
 
-func endedLabel(reason harness.TerminalReason, err error) string {
+// endedLabel says how a run ended; byGuard: the repeat guard ended it, so err
+// is only the cancellation.
+func endedLabel(reason harness.TerminalReason, err error, byGuard bool) string {
 	switch {
+	case byGuard:
+		return "by the repeat guard"
 	case err != nil:
 		return "with error: " + err.Error()
 	case reason == "":
