@@ -18,7 +18,7 @@ Written 2026-11-22 from ARTEX at commit `94757c5`, norma at `facbfad`, ScopeSent
 | Features | All of ARTEX's. Hidden: DingTalk, Feishu, WeCom notifiers; Turkish and Simplified Chinese pages |
 | Kept on purpose | Brave, Tavily, Keenable search; ScopeSentry sync; all 11 skills; hosted model providers |
 | Models | Tiers: a hosted model for the hardest decisions, local models for bulk work, from any source: this computer, Big Box through BoxPilot, servers on the network, hosted APIs |
-| Where it runs | Built on this computer; run for real on Big Box under BoxPilot, tailnet only |
+| Where it runs | Built on this computer; run for real on Big Box under BoxPilot, tailnet only. Later also on Windows, not only macOS and Linux (owner, 2026-11-22; section 13) |
 | ScopeSentry server | Not at the start (section 9) |
 
 ## 2. Upstream, measured
@@ -184,3 +184,28 @@ A reading of the licences, not legal advice.
 ## 12. Later
 
 ScopeSentry; the heavier tools in section 8; a worker model trained by LLMCoach on Big Box from Lamplighter's recorded worker sessions; Lamplighter's logo from Porchlight's brand work; publishing.
+
+## 13. Phase 4: Windows
+
+Added 2026-11-22 at the owner's request: Lamplighter should eventually run on Windows, not only on macOS and Linux.
+
+### What ARTEX has today
+
+- **Native build.** `build.sh` and the `release` workflow build `artex.exe` for windows/amd64, and `start.bat` relaunches it after a crash.
+- **What the native build lacks.** Agent processes are not isolated outside Unix: `server/execpriv_other.go` (`//go:build !unix`) stubs out the privilege drop and fails closed if it is turned on. Environment sealing is Linux-only (`server/envseal_other.go`, `//go:build !linux`). The scanner toolchain (nuclei, httpx, subfinder, katana, ffuf, dalfox, sqlmap, bbot, Playwright, and Lamplighter's additions) exists only in the Docker image.
+- **Docker.** The images are Linux images. `Dockerfile` and `Dockerfile.lamplighter` pin digests for amd64 and arm64, so an x86 Windows PC builds the same image as this computer.
+- **Line endings.** `.gitattributes` keeps `*.sh` at LF and `*.bat` at CRLF, so a checkout on Windows does not break `start.sh` inside the image.
+
+### The route
+
+Docker Desktop on Windows 11 with the WSL2 backend, running the same `docker compose -f docker-compose.yml -f docker-compose.lamplighter.yml up -d --build`. That keeps isolation and the toolchain, which the native `artex.exe` does not have. The native build stays available but is not the supported way to run Lamplighter.
+
+### To check on a Windows PC
+
+1. Clone with Git for Windows; confirm `start.sh` and `scripts/*.sh` stay LF (`git ls-files --eol`).
+2. Build and start under Docker Desktop; open http://localhost:8787.
+3. Models on that PC: LM Studio or Ollama for Windows on ports 1234 and 11434, reached as `host.docker.internal`, which Docker Desktop provides on Windows as on macOS. Find models (section 5) checks those addresses already.
+4. `scripts/backup.sh` is a shell script: run it from WSL or Git Bash, or add a PowerShell equivalent as a new file.
+5. A task against Juice Shop in Docker on that PC, as in Phase 0.
+
+**Done when** a task started on a Windows 11 PC under Docker Desktop records a finding bound to captured traffic, with its workers on a model running on that PC or on the network.
