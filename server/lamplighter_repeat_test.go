@@ -109,6 +109,26 @@ func TestRepeatGuardRefusesThenEnds(t *testing.T) {
 	}
 }
 
+// Both notes are written while the run is still live. The harness ends a
+// cancelled run without waiting for the hook to return, so a note written
+// after the cancel could land after the step settled (CI on PR #2 saw the
+// end note missing from a settled step).
+func TestRepeatGuardNotesBeforeCancel(t *testing.T) {
+	g := &lamplighterRepeat{limit: 2, label: "order"}
+	ctx := g.run(context.Background())
+	var liveAtNote []bool
+	g.emit = func(db.Activity) { liveAtNote = append(liveAtNote, ctx.Err() == nil) }
+	for range 4 {
+		repeatCall(g, "Bash", repeatCurl)
+	}
+	if ctx.Err() == nil {
+		t.Fatal("call 4 did not end the run")
+	}
+	if len(liveAtNote) != 2 || !liveAtNote[0] || !liveAtNote[1] {
+		t.Fatalf("run live when each note was written: %v, want [true true]", liveAtNote)
+	}
+}
+
 // A different call breaks the streak: a different input, or the same input
 // to a different tool.
 func TestRepeatGuardDifferentCallBreaksStreak(t *testing.T) {

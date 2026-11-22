@@ -180,12 +180,15 @@ func (g *lamplighterRepeat) count(name string, input []byte) (bool, string) {
 			g.limit, call, streak))
 		return true, repeatReminderText(g.limit)
 	}
-	cancel(agent.Causef(repeatAbortCode, "Lamplighter's repeat guard ended this run",
-		"Lamplighter's repeat guard ended this run: after a reminder, the worker again made one tool call more than %d times in a row (%s). If the step wrote nothing back on a local tier, it is escalated to the frontier tier.",
-		g.limit, call))
+	// The note goes first: once the run's context is cancelled, the harness ends
+	// the run without waiting for this call to return, so a note written after
+	// the cancel could land after the step has settled, or not at all.
 	g.note("ended", name, streak, fmt.Sprintf(
 		"Lamplighter: ended the run: after the reminder, the worker made one call more than %d times in a row again (%s, call %d in a row).",
 		g.limit, call, streak))
+	cancel(agent.Causef(repeatAbortCode, "Lamplighter's repeat guard ended this run",
+		"Lamplighter's repeat guard ended this run: after a reminder, the worker again made one tool call more than %d times in a row (%s). If the step wrote nothing back on a local tier, it is escalated to the frontier tier.",
+		g.limit, call))
 	return true, repeatEndedText(g.limit)
 }
 
