@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch: # Lamplighter: lamplighter-upstream.yml starts CI on its merge branch
 
 jobs:
   go:

@@ -52,6 +52,7 @@ and renaming them would conflict on every merge:
 | P1 | `server/task_llm.go` | `streamHooks`: `current` returns `r.lamplighterHostedGate(r.currentFor(ctx))` instead of `r.currentFor(ctx)` | Hosted-token cap: refuses a task's calls to hosted profiles once the task has reached the cap, before anything is sent |
 | Fix | `agent/provider.go` | `TestConnection` sets `DisableBackgroundTasks: true` in its `agentcore.Options`, after a blank line and a comment so gofmt leaves ARTEX's lines alone | ARTEX passes the test an empty tool list, but norma adds `TaskOutput`, `TaskStop`, `TaskList` and `Monitor` unless this is set; a reasoning model called one instead of answering and the test failed with "the model returned no content" (see Model tiers). The test also stops offering `Monitor`, which starts a shell command, under `ModeBypass`. ARTEX's goal decomposer (`agent/goals.go`) already sets it |
 | P3 | `web/src/app/(main)/function/sync/page.tsx` | Imports `PorchlightPanel` from `@/lamplighter/porchlight-scope`; a `Porchlight` tab after the ScopeSentry tab renders it | Porchlight scope import. Its API routes are registered inside `registerLamplighterRoutes` (Lamplighter's own file), so `server/server.go` needs no new hook |
+| 10.2 | `.github/workflows/ci.yml` | `workflow_dispatch:` added to `on:`, with a comment | `lamplighter-upstream.yml` opens its pull request with GITHUB_TOKEN, which starts no `pull_request` run, so it starts CI on the merge branch by dispatch |
 
 Strings Lamplighter changes are plain text, not `t()` calls. The page is English only (patch 7), and
 `npm run test:i18n` requires every `t()` key to exist in `tr.json` and `zh-CN.json`, which stay as
@@ -60,10 +61,26 @@ ARTEX ships them.
 ## Upstream merges
 
 Each merge of `upstream/main` goes through a pull request so CI runs on it first. The
-`lamplighter-upstream` workflow prepares it every Monday: it merges, runs `scripts/lamplighter-hooks.sh`
-and `scripts/verify.sh`, and opens a pull request, or an issue when the merge has conflicts or no
-token is set. A clean merge can still break a hook (on 2026-11-23 upstream's new `logo.webp` merged
-cleanly with ARTEX's logo in it), so read the hook check's result before merging.
+`lamplighter-upstream` workflow prepares it every Monday at 06:17 UTC, or when started by hand. It
+fetches ARTEX's `main` without tags; when there is nothing new it stops. Otherwise it makes
+`lamplighter/upstream-<date>` from `main` and runs `git merge` (never a rebase or a squash):
+
+- On a conflict it opens an issue naming the conflicting files and pushes nothing.
+- Otherwise it runs `scripts/lamplighter-hooks.sh` on the merge, pushes the branch, opens a pull
+  request with the hook check's result, starts `ci.yml` on the branch with `workflow_dispatch` and
+  comments the CI run's link on the pull request.
+
+It runs on the built-in GITHUB_TOKEN. Events made with that token start no workflow (except
+`workflow_dispatch` and `repository_dispatch`), so the pull request it opens does not start `ci.yml`
+by itself; the dispatched run's checks belong to the branch's head commit, which is the pull
+request's. Opening a pull request with GITHUB_TOKEN needs the repository setting in the table below.
+GITHUB_TOKEN cannot push commits that change `.github/workflows`; when the push is refused, the job
+pushes with `LAMPLIGHTER_UPSTREAM_TOKEN` if that secret is set, and otherwise opens an issue with
+the refusal and pushes nothing. Its `base` input (default `main`) is for testing the workflow from a
+branch before the workflow reaches `main`.
+
+A clean merge can still break a hook (on 2026-11-23 upstream's new `logo.webp` merged cleanly with
+ARTEX's logo in it), so read the hook check's result before merging.
 
 | Date | Upstream | Commits | Conflicts and how they were resolved |
 | --- | --- | --- | --- |
@@ -81,7 +98,7 @@ Upstream never edits these, so they never conflict.
 | `Dockerfile.lamplighter` | Patch 11: ARTEX's image plus naabu 2.7.0, tlsx 1.4.0, gau 2.2.4, Opengrep 1.33.1, testssl.sh 3.2.5, Impacket 0.13.1 and NetExec 1.5.1, each pinned by SHA-256 or commit |
 | `docker-compose.lamplighter.yml` | Patch 11: builds ARTEX's image (service `artex-image`, scale 0) and runs `lamplighter:local` as the `artex` service |
 | `scripts/lamplighter-hooks.sh` | Checks every hook in the table above by a marker string, that each logo and icon file is still the lantern (git blob hash) and that no new logo-like file or `alt="ARTEX"` has appeared. Run it after every upstream merge; update it with the table |
-| `.github/workflows/lamplighter-upstream.yml` | Weekly (Mondays 06:17 UTC, or by hand): merges `upstream/main` into `lamplighter/upstream-<date>`, runs the hook check and `scripts/verify.sh` with PostgreSQL, then opens a pull request (with the `LAMPLIGHTER_UPSTREAM_TOKEN` secret) or an issue |
+| `.github/workflows/lamplighter-upstream.yml` | Weekly (Mondays 06:17 UTC, or by hand): merges `upstream/main` into `lamplighter/upstream-<date>`, runs the hook check, pushes the branch, opens a pull request and dispatches `ci.yml` on it, all with GITHUB_TOKEN; on a conflict, an issue naming the files and no push (see "Upstream merges") |
 | `server/lamplighter_tiers.go` | Phase 1: tier settings, the bindings a save writes, the fallback switches, the repeat limit, `GET/PUT /api/lamplighter/tiers`, and the route hook (which also registers the hosted-cap routes) |
 | `server/lamplighter_escalate.go` | Phase 1: the escalation rule (`decideEscalation`), the per-run override and the engine step, which does not escalate to a hosted frontier profile once the task has reached the hosted-token cap |
 | `server/lamplighter_repeat.go` | Phase 1: the repeat guard |
@@ -106,7 +123,8 @@ Upstream never edits these, so they never conflict.
 | GitHub, `AES256Afro/Lamplighter` | Workflow `release` disabled: a `v*` tag would start it, and its last step needs a publicly pullable image | 2026-11-22 |
 | GitHub, `AES256Afro/norma-mirror` | Private mirror of `github.com/BaaRai/Norma` (branches and tags; Norma has no workflows). `go.mod` still uses `replace github.com/Autumn-27/norma => github.com/BaaRai/Norma v0.4.11`; switch to the mirror only if BaaRai/Norma disappears | 2026-11-22 |
 | GitHub, `AES256Afro/Lamplighter` | About text: "Lamplighter: self-hosted multi-agent penetration testing. Built on ARTEX (github.com/BaaRai/ARTEX), AGPL-3.0." | 2026-11-22 |
-| GitHub, `AES256Afro/Lamplighter` | Optional secret `LAMPLIGHTER_UPSTREAM_TOKEN`: a fine-grained token for this repository with Contents, Pull requests and Workflows read/write, so the weekly workflow can push a merge that changes `.github/workflows` and open a PR that CI runs on. Without it the workflow opens an issue instead | not set |
+| GitHub, `AES256Afro/Lamplighter` | Actions > General > "Allow GitHub Actions to create and approve pull requests" on (`can_approve_pull_request_reviews: true`, set with `PUT /repos/AES256Afro/Lamplighter/actions/permissions/workflow`); default workflow permissions stay read-only. The weekly workflow needs it to open its pull request with GITHUB_TOKEN | 2026-11-23 |
+| GitHub, `AES256Afro/Lamplighter` | Optional secret `LAMPLIGHTER_UPSTREAM_TOKEN`: a fine-grained token for this repository with Contents and Workflows read/write. The weekly workflow uses it only when GITHUB_TOKEN's push is refused, which happens when the upstream commits change `.github/workflows`. Without it the workflow opens an issue in that case | not set |
 | Git remote `upstream` | `github.com/BaaRai/ARTEX`, pushes disabled. ARTEX's tags are never pushed to `origin` | 2026-11-22 |
 
 ## Running it

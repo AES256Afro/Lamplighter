@@ -80,6 +80,8 @@ has agent/provider.go 'DisableBackgroundTasks: true,'
 has "web/src/app/(main)/function/sync/page.tsx" 'import { PorchlightPanel } from "@/lamplighter/porchlight-scope";'
 has "web/src/app/(main)/function/sync/page.tsx" '<TabsTrigger value="porchlight">Porchlight</TabsTrigger>'
 has "web/src/app/(main)/function/sync/page.tsx" '<PorchlightPanel />'
+# Weekly upstream merge: lamplighter-upstream.yml starts CI with workflow_dispatch
+has .github/workflows/ci.yml 'workflow_dispatch: # Lamplighter'
 
 # The lantern, by git blob hash. A changed hash means the file is no longer the
 # lantern (or was re-rendered on purpose: then update the hash here).
