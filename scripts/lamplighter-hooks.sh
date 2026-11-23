@@ -74,6 +74,8 @@ has server/engine.go 'e.lamplighterEscalate('
 has server/engine.go 'repeat := e.lamplighterRepeatGuard(t.Guard.Hooks(), label, taskEmit)'
 has server/engine.go 'repeat.run(workCtx)'
 has web/src/navigation/sidebar/sidebar-items.ts '...lamplighterSystemItems'
+# Connection test offers the model no tools
+has agent/provider.go 'DisableBackgroundTasks: true,'
 
 # The lantern, by git blob hash. A changed hash means the file is no longer the
 # lantern (or was re-rendered on purpose: then update the hash here).
