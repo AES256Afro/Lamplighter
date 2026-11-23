@@ -51,6 +51,7 @@ and renaming them would conflict on every merge:
 | P1 | `web/src/navigation/sidebar/sidebar-items.ts` | Imports `@/lamplighter/nav` and spreads `lamplighterSystemItems` after the LLM entry | System > Model tiers in the menu |
 | P1 | `server/task_llm.go` | `streamHooks`: `current` returns `r.lamplighterHostedGate(r.currentFor(ctx))` instead of `r.currentFor(ctx)` | Hosted-token cap: refuses a task's calls to hosted profiles once the task has reached the cap, before anything is sent |
 | Fix | `agent/provider.go` | `TestConnection` sets `DisableBackgroundTasks: true` in its `agentcore.Options`, after a blank line and a comment so gofmt leaves ARTEX's lines alone | ARTEX passes the test an empty tool list, but norma adds `TaskOutput`, `TaskStop`, `TaskList` and `Monitor` unless this is set; a reasoning model called one instead of answering and the test failed with "the model returned no content" (see Model tiers). The test also stops offering `Monitor`, which starts a shell command, under `ModeBypass`. ARTEX's goal decomposer (`agent/goals.go`) already sets it |
+| P3 | `web/src/app/(main)/function/sync/page.tsx` | Imports `PorchlightPanel` from `@/lamplighter/porchlight-scope`; a `Porchlight` tab after the ScopeSentry tab renders it | Porchlight scope import. Its API routes are registered inside `registerLamplighterRoutes` (Lamplighter's own file), so `server/server.go` needs no new hook |
 
 Strings Lamplighter changes are plain text, not `t()` calls. The page is English only (patch 7), and
 `npm run test:i18n` requires every `t()` key to exist in `tr.json` and `zh-CN.json`, which stay as
@@ -89,8 +90,12 @@ Upstream never edits these, so they never conflict.
 | `server/lamplighter_test.go` | Phase 1 tests; `TestWriteLamplighterTiers` needs PostgreSQL |
 | `server/lamplighter_repeat_test.go` | Repeat guard tests; `TestRepeatGuardEndsWorkerStep` and `TestRepeatGuardThenEscalation` run a worker step and need PostgreSQL |
 | `server/lamplighter_hostedcap_test.go` | Hosted-token cap tests; `TestLamplighterHostedCapGate`, `TestLamplighterEscalationHostedCap` and `TestLamplighterHostedCapAPI` need PostgreSQL |
+| `server/lamplighter_porchlight.go` | Phase 3: reads and checks a Porchlight scope file, `POST /api/lamplighter/porchlight/import`, `GET /api/lamplighter/porchlight/domains` |
+| `db/lamplighter_porchlight.go` | Phase 3: writes a checked file in one transaction (company, scope rules, assets, links) and lists imported domains |
+| `server/lamplighter_porchlight_test.go` | Phase 3 tests: every refusal, and `TestLamplighterPorchlightImport`, which needs PostgreSQL |
+| `web/src/lamplighter/porchlight-scope.tsx` | Phase 3: the Porchlight tab on Asset sync |
 | `agent/lamplighter_conntest_test.go` | Connection-test tests: a fake OpenAI-compatible server that streams `reasoning_content`, then calls an offered tool or, offered none, answers "OK" |
-| `web/src/lamplighter/api.ts`, `web/src/lamplighter/nav.ts` | Phase 1: API client (tiers, Find models, hosted-token cap) and the menu entry |
+| `web/src/lamplighter/api.ts`, `web/src/lamplighter/nav.ts` | Phase 1: API client (tiers, Find models, hosted-token cap, Porchlight scope import) and the menu entry |
 | `web/src/app/(main)/system/tiers/page.tsx` | Phase 1: the Model tiers page, with the hosted-token cap, Find models and the repeat limit |
 
 ## Settings outside the files
@@ -273,3 +278,83 @@ tokens in 6 calls (121,216 input and 2,311 output, Claude Sonnet 5.5, profile #4
 used 321,531 in 15 calls (318,722 input, 2,809 output). A hosted cap of 1,000,000 would have
 stopped neither. ARTEX's budget at 1,000,000 stopped task 5 because it counts Qwen's calls too;
 the task's Qwen rows total 71 calls and 1,911,964 input tokens.
+
+## Porchlight scope import (Phase 3)
+
+Asset sync has a Porchlight tab beside ScopeSentry. The owner exports a scope file from Porchlight
+(`porchlight-scope-<YYYY-MM-DD>.json`), picks a company or names a new one, and imports the file.
+Porchlight is never called and no token passes between the two programs: the file is the only link.
+
+The file holds only domains whose ownership record verified, sorted by name, with the host names in
+each domain's latest snapshot. It never holds addresses, DNS values, certificates, findings, a
+challenge token or an admin token:
+
+```
+{
+  "format": "porchlight-scope",
+  "version": 1,
+  "exportedAt": "<ISO 8601 UTC>",
+  "domains": [
+    {
+      "name": "example.com",
+      "verifiedAt": "<ISO 8601 UTC>",
+      "hosts": [ { "name": "www.example.com", "checkedAt": "<ISO 8601 UTC or null>" } ]
+    }
+  ]
+}
+```
+
+**Refused whole, never repaired.** Nothing is written, not even a new company, when the file:
+
+- is larger than 1 MiB (1,048,576 bytes; the server stops reading there and answers 413);
+- is not one JSON object, or has anything after it;
+- has `format` other than `porchlight-scope` or `version` other than the number 1;
+- lacks `exportedAt`, `domains`, a domain's `name`, `verifiedAt` or `hosts`, or a host's `name` or
+  `checkedAt` (`null` is allowed for `checkedAt`, a missing key is not), or lists no domains;
+- has a field the format does not have, at any level (for example `ip`, `addresses`, `records` or
+  `adminToken`), so nothing but names and times can come in;
+- has a time that is not ISO 8601 in UTC (RFC 3339 with offset zero: `Z` or `+00:00`, with or
+  without fractional seconds);
+- has a name that is not a valid lowercase hostname: 1 to 253 characters, at least two labels, each
+  label lowercase letters, digits and inner hyphens (1 to 63 characters), a last label that is not
+  all digits, no trailing dot. Porchlight's monitor accepts names by the same rule
+  (`monitor/src/domain.ts`). Capitals, a trailing dot, spaces, `*`, `_`, a URL or an address fail;
+- has a host that is neither its domain nor a subdomain of it (`badexample.com` is not under
+  `example.com`);
+- lists a domain twice, or a host twice under one domain;
+- has a domain ARTEX's company scope refuses: a bare public suffix such as `co.uk`.
+
+**What an import writes**, in one transaction under ARTEX's company-scope lock
+(`db/lamplighter_porchlight.go`):
+
+- The company: the one picked, or a new one by the name given (a name that matches an existing
+  company, ignoring case and spacing, uses that company).
+- One company scope rule per domain, kind `domain`, reason `porchlight`. A rule the company already
+  has is left as it is.
+- One `root_domain` asset per domain, and one `subdomain` asset per host other than the domain itself,
+  through ARTEX's own `UpsertRootDomain` and `UpsertSubdomain`, with no record type, record value or
+  address. No `ip` asset is written.
+- Each of those assets is linked to the company (`company_source` `explicit`), so it is in the scope
+  of a task created on that company whatever other scope rules exist. An asset another company
+  already holds by an explicit link stays there; the import lists it as kept and it is not in this
+  company's scope.
+- Each asset's `extra.porchlight` records the source (`porchlight`), the domain it came under,
+  `verified_at` (root domains) or `checked_at` (subdomains), the file's `exported_at` and the import
+  time, and for a root domain how many hosts the file listed under it.
+
+Importing again adds and updates: new rules and assets are added, and `extra.porchlight` (the
+verification date included) is replaced on every asset the new file names. Nothing is deleted: a
+domain, host or rule missing from a later file stays, with the dates of the import that last named it.
+
+A domain below a registrable domain (Porchlight can verify `lab.example.com`) is stored as given: the
+rule and the root-domain asset are `lab.example.com`. ARTEX records every subdomain's registrable
+root as a root-domain asset of its own, so a host such as `www.lab.example.com` also leaves a
+`root_domain` asset `example.com`. That asset is not linked to the company and not in its scope.
+
+**The page** lists every imported domain with its company, the date its ownership was verified and
+how many days ago, the number of hosts in the last file, and the import date. A domain verified more
+than 30 days ago is marked "more than 30 days old", and an import that brings one says so.
+
+**Using it for a task**: create the task with that company selected. ARTEX writes a task scope row of
+kind `company`, and the task's scope is every asset linked to the company: the imported domains and
+hosts, plus anything later attributed to it.

@@ -76,6 +76,10 @@ has server/engine.go 'repeat.run(workCtx)'
 has web/src/navigation/sidebar/sidebar-items.ts '...lamplighterSystemItems'
 # Connection test offers the model no tools
 has agent/provider.go 'DisableBackgroundTasks: true,'
+# Porchlight scope import: the Porchlight tab on Asset sync
+has "web/src/app/(main)/function/sync/page.tsx" 'import { PorchlightPanel } from "@/lamplighter/porchlight-scope";'
+has "web/src/app/(main)/function/sync/page.tsx" '<TabsTrigger value="porchlight">Porchlight</TabsTrigger>'
+has "web/src/app/(main)/function/sync/page.tsx" '<PorchlightPanel />'
 
 # The lantern, by git blob hash. A changed hash means the file is no longer the
 # lantern (or was re-rendered on purpose: then update the hash here).
