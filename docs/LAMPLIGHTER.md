@@ -186,6 +186,12 @@ Cost notes, measured 2026-11-22 with the planner on Claude Sonnet 5.5 and worker
   escalated and Claude finished it in 3 calls (89,874 input tokens). In task 6, where the worker's
   local server was down on purpose, the whole task cost 15 Claude calls and 318,722 input tokens.
 
+Checked live on 2026-11-23 (task 7, repeat limit 2 and hosted cap 40,000 for the test): the Qwen
+worker sent one `curl` twice; the third call was refused with a reminder (01:41:30 UTC), the fourth
+ended the run (01:41:32), the empty step escalated to Claude, and at 53,929 hosted tokens the cap
+refused the escalated worker's and the planner's next calls (01:42:08); the step settled as
+`blocked`. Each action left a note in the task's activity. Afterwards: repeat limit back to the
+default 8, hosted cap 1,000,000 tokens per task.
 
 ## Hosted-token cap
 
