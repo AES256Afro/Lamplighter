@@ -1,0 +1,187 @@
+name: lamplighter-upstream
+
+# Lamplighter: once a week, merge github.com/BaaRai/ARTEX's main into a new
+# branch, run scripts/lamplighter-hooks.sh and scripts/verify.sh on the result,
+# and hand it over for review (docs/LAMPLIGHTER-PLAN.md section 10,
+# docs/LAMPLIGHTER.md "Upstream merges"). It never pushes tags and never pushes
+# to ARTEX.
+#
+# Tokens. A push or pull request made with the built-in GITHUB_TOKEN starts no
+# other workflow, so ci.yml would not run on the PR; and that token may not push
+# a merge that changes .github/workflows, which ARTEX's merges often do. So:
+# - with a repository secret LAMPLIGHTER_UPSTREAM_TOKEN (a fine-grained token for
+#   this repository only, with Contents, Pull requests and Workflows set to read
+#   and write), the job pushes the branch and opens a pull request with it, and
+#   CI runs on that PR;
+# - without it, or when the merge has conflicts, the job opens an issue with the
+#   result and the commands to finish the merge by hand.
+# Either way the job has already run the hook check and verify.sh on the merge.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: lamplighter-upstream
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: artex
+          POSTGRES_PASSWORD: testpass
+          POSTGRES_DB: artextest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U artex"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ARTEX_PG_DSN: postgres://artex:testpass@localhost:5432/artextest?sslmode=disable
+      UPSTREAM_URL: https://github.com/BaaRai/ARTEX.git
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: merge upstream/main
+        id: merge
+        run: |
+          set -euo pipefail
+          git config user.name "lamplighter-upstream"
+          git config user.email "lamplighter-upstream@users.noreply.github.com"
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch --no-tags upstream main
+          new=$(git rev-list --count HEAD..upstream/main)
+          up=$(git rev-parse --short upstream/main)
+          branch="lamplighter/upstream-$(date -u +%F)"
+          {
+            echo "new=$new"
+            echo "upstream=$up"
+            echo "branch=$branch"
+          } >> "$GITHUB_OUTPUT"
+          if [ "$new" = 0 ]; then
+            echo "Lamplighter already has upstream $up."
+            echo "state=current" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null 2>&1; then
+            echo "Branch $branch exists already."
+            echo "state=exists" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git switch -c "$branch"
+          if git merge --no-ff --no-edit -m "Merge upstream/main (ARTEX $up, $new commits) into Lamplighter" upstream/main; then
+            echo "state=merged" >> "$GITHUB_OUTPUT"
+          else
+            git diff --name-only --diff-filter=U | tee "$RUNNER_TEMP/conflicts.txt"
+            git merge --abort
+            echo "state=conflict" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: hook check
+        id: hooks
+        if: steps.merge.outputs.state == 'merged'
+        run: |
+          if scripts/lamplighter-hooks.sh > "$RUNNER_TEMP/hooks.txt" 2>&1; then
+            echo "result=passed" >> "$GITHUB_OUTPUT"
+          else
+            echo "result=FAILED" >> "$GITHUB_OUTPUT"
+          fi
+          cat "$RUNNER_TEMP/hooks.txt"
+
+      - uses: actions/setup-go@v5
+        if: steps.merge.outputs.state == 'merged'
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        if: steps.merge.outputs.state == 'merged'
+        with:
+          node-version: 22
+
+      - name: verify.sh
+        id: verify
+        if: steps.merge.outputs.state == 'merged'
+        run: |
+          if scripts/verify.sh --keep-going > "$RUNNER_TEMP/verify.txt" 2>&1; then
+            echo "result=passed" >> "$GITHUB_OUTPUT"
+          else
+            echo "result=FAILED" >> "$GITHUB_OUTPUT"
+          fi
+          tail -40 "$RUNNER_TEMP/verify.txt"
+
+      - name: open a pull request or an issue
+        if: steps.merge.outputs.state == 'merged' || steps.merge.outputs.state == 'conflict'
+        env:
+          PUSH_TOKEN: ${{ secrets.LAMPLIGHTER_UPSTREAM_TOKEN }}
+          ISSUE_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          STATE: ${{ steps.merge.outputs.state }}
+          NEW: ${{ steps.merge.outputs.new }}
+          UP: ${{ steps.merge.outputs.upstream }}
+          BRANCH: ${{ steps.merge.outputs.branch }}
+          HOOKS: ${{ steps.hooks.outputs.result }}
+          VERIFY: ${{ steps.verify.outputs.result }}
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "Weekly merge of \`upstream/main\` (BaaRai/ARTEX \`$UP\`, $NEW commits) into Lamplighter, from [this run]($RUN_URL)."
+            echo
+            if [ "$STATE" = conflict ]; then
+              echo "The merge has conflicts in:"
+              echo
+              # shellcheck disable=SC2016 # the backticks are Markdown, not a command
+              sed 's/^/- `/; s/$/`/' "$RUNNER_TEMP/conflicts.txt"
+            else
+              echo "- Hook check (\`scripts/lamplighter-hooks.sh\`): **$HOOKS**"
+              grep '^FAIL' "$RUNNER_TEMP/hooks.txt" | sed 's/^/  - /' || true
+              echo "- \`scripts/verify.sh\` with PostgreSQL: **$VERIFY**"
+              grep '^FAILED' "$RUNNER_TEMP/verify.txt" | sed 's/^/  - /' || true
+            fi
+            echo
+            echo "Resolve each conflict or failed hook against \`docs/LAMPLIGHTER.md\`, add a row to its \"Upstream merges\" table, and merge with a merge commit (never squash or rebase), so upstream's history stays in \`main\`."
+          } > "$body"
+          title="Merge upstream ARTEX $UP ($NEW commits)"
+          if [ "$STATE" = merged ] && [ -n "$PUSH_TOKEN" ]; then
+            git push "https://x-access-token:${PUSH_TOKEN}@github.com/${REPO}.git" "refs/heads/$BRANCH:refs/heads/$BRANCH"
+            GH_TOKEN="$PUSH_TOKEN" gh pr create --repo "$REPO" --base main --head "$BRANCH" --title "$title" --body-file "$body"
+            exit 0
+          fi
+          {
+            echo
+            echo "To finish it by hand in a Lamplighter checkout:"
+            echo
+            echo '```'
+            echo "git fetch --no-tags upstream"
+            echo "git switch -c $BRANCH main"
+            echo "git merge --no-ff upstream/main"
+            echo "# resolve, then:"
+            echo "scripts/lamplighter-hooks.sh && scripts/verify.sh"
+            echo "git push origin $BRANCH   # the branch only: never tags, never upstream"
+            echo '```'
+            if [ "$STATE" = merged ]; then
+              echo
+              echo "No pull request was opened: the repository secret \`LAMPLIGHTER_UPSTREAM_TOKEN\` is not set (see the comment at the top of \`.github/workflows/lamplighter-upstream.yml\`)."
+            fi
+          } >> "$body"
+          existing=$(GH_TOKEN="$ISSUE_TOKEN" gh issue list --repo "$REPO" --state open --search "in:title \"$title\"" --json number --jq 'length')
+          if [ "$existing" != 0 ]; then
+            echo "An open issue titled \"$title\" exists already."
+            exit 0
+          fi
+          GH_TOKEN="$ISSUE_TOKEN" gh issue create --repo "$REPO" --title "$title" --body-file "$body"

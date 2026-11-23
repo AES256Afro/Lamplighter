@@ -57,7 +57,11 @@ ARTEX ships them.
 
 ## Upstream merges
 
-Each merge of `upstream/main` goes through a pull request so CI runs on it first.
+Each merge of `upstream/main` goes through a pull request so CI runs on it first. The
+`lamplighter-upstream` workflow prepares it every Monday: it merges, runs `scripts/lamplighter-hooks.sh`
+and `scripts/verify.sh`, and opens a pull request, or an issue when the merge has conflicts or no
+token is set. A clean merge can still break a hook (on 2026-11-23 upstream's new `logo.webp` merged
+cleanly with ARTEX's logo in it), so read the hook check's result before merging.
 
 | Date | Upstream | Commits | Conflicts and how they were resolved |
 | --- | --- | --- | --- |
@@ -74,6 +78,8 @@ Upstream never edits these, so they never conflict.
 | `web/src/lamplighter/notify-kinds.ts` | The notifier kinds the page hides (patch 6) |
 | `Dockerfile.lamplighter` | Patch 11: ARTEX's image plus naabu 2.7.0, tlsx 1.4.0, gau 2.2.4, Opengrep 1.33.1, testssl.sh 3.2.5, Impacket 0.13.1 and NetExec 1.5.1, each pinned by SHA-256 or commit |
 | `docker-compose.lamplighter.yml` | Patch 11: builds ARTEX's image (service `artex-image`, scale 0) and runs `lamplighter:local` as the `artex` service |
+| `scripts/lamplighter-hooks.sh` | Checks every hook in the table above by a marker string, that each logo and icon file is still the lantern (git blob hash) and that no new logo-like file or `alt="ARTEX"` has appeared. Run it after every upstream merge; update it with the table |
+| `.github/workflows/lamplighter-upstream.yml` | Weekly (Mondays 06:17 UTC, or by hand): merges `upstream/main` into `lamplighter/upstream-<date>`, runs the hook check and `scripts/verify.sh` with PostgreSQL, then opens a pull request (with the `LAMPLIGHTER_UPSTREAM_TOKEN` secret) or an issue |
 | `server/lamplighter_tiers.go` | Phase 1: tier settings, the bindings a save writes, the fallback switches, the repeat limit, `GET/PUT /api/lamplighter/tiers`, and the route hook (which also registers the hosted-cap routes) |
 | `server/lamplighter_escalate.go` | Phase 1: the escalation rule (`decideEscalation`), the per-run override and the engine step, which does not escalate to a hosted frontier profile once the task has reached the hosted-token cap |
 | `server/lamplighter_repeat.go` | Phase 1: the repeat guard |
@@ -93,6 +99,7 @@ Upstream never edits these, so they never conflict.
 | GitHub, `AES256Afro/Lamplighter` | Workflow `release` disabled: a `v*` tag would start it, and its last step needs a publicly pullable image | 2026-11-22 |
 | GitHub, `AES256Afro/norma-mirror` | Private mirror of `github.com/BaaRai/Norma` (branches and tags; Norma has no workflows). `go.mod` still uses `replace github.com/Autumn-27/norma => github.com/BaaRai/Norma v0.4.11`; switch to the mirror only if BaaRai/Norma disappears | 2026-11-22 |
 | GitHub, `AES256Afro/Lamplighter` | About text: "Lamplighter: self-hosted multi-agent penetration testing. Built on ARTEX (github.com/BaaRai/ARTEX), AGPL-3.0." | 2026-11-22 |
+| GitHub, `AES256Afro/Lamplighter` | Optional secret `LAMPLIGHTER_UPSTREAM_TOKEN`: a fine-grained token for this repository with Contents, Pull requests and Workflows read/write, so the weekly workflow can push a merge that changes `.github/workflows` and open a PR that CI runs on. Without it the workflow opens an issue instead | not set |
 | Git remote `upstream` | `github.com/BaaRai/ARTEX`, pushes disabled. ARTEX's tags are never pushed to `origin` | 2026-11-22 |
 
 ## Running it

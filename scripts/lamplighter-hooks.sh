@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Check that Lamplighter's hooks into ARTEX's files are still in place.
+#
+# Usage: scripts/lamplighter-hooks.sh
+#
+# Run it after every merge of upstream/main. Each check below matches a row of
+# the hook table in docs/LAMPLIGHTER.md; when a hook changes, change both. It
+# also checks that every logo and icon file is still Lamplighter's lantern, and
+# that no file has gained a new logo-like name: upstream added logo.webp on
+# 2026-11-08 and it merged without a conflict, carrying ARTEX's logo.
+# Exit status: 0 when every check passes, 1 otherwise.
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 2
+
+FAILED=0
+pass() { printf 'ok    %s\n' "$1"; }
+fail() { printf 'FAIL  %s\n' "$1"; FAILED=1; }
+
+# has FILE STRING [ROW]: FILE contains STRING literally.
+has() {
+  if [ ! -f "$1" ]; then
+    fail "$1: file missing (wanted: $2)"
+  elif grep -qF -- "$2" "$1"; then
+    pass "$1: $2"
+  else
+    fail "$1: missing: $2"
+  fi
+}
+
+# Patch 1
+has web/src/config/app-config.ts 'name: "Lamplighter"'
+has web/src/config/app-config.ts 'title: "Lamplighter — Autonomous Penetration Testing Console"'
+# Patch 2: alt text inside upstream's <picture>
+for f in "web/src/app/(main)/_components/sidebar/app-sidebar.tsx" "web/src/app/(auth)/setup/page.tsx" "web/src/app/(auth)/login/page.tsx"; do
+  has "$f" 'alt="Lamplighter"'
+done
+# Patches 3 and 4
+has "web/src/app/(auth)/login/page.tsx" 'continue using Lamplighter'
+has "web/src/app/(auth)/login/page.tsx" 'value="Lamplighter" readOnly'
+has "web/src/app/(auth)/login/page.tsx" 'api.login("ARTEX", password)'
+has "web/src/app/(auth)/login/page.tsx" '"Lamplighter Terms of Use and Disclaimer"'
+has "web/src/app/(auth)/login/page.tsx" 'This software (Lamplighter) is built on ARTEX (github.com/BaaRai/ARTEX)'
+has "web/src/app/(auth)/setup/page.tsx" 'First time using Lamplighter?'
+has "web/src/app/(main)/_components/sidebar/change-password-dialog.tsx" '<b>Lamplighter</b>'
+has web/src/lib/auth.ts 'username === "ARTEX" ? "Lamplighter"'
+has web/src/hooks/use-current-user.ts 'name: "Lamplighter"'
+# Patch 5
+has README.md 'Lamplighter is built on ARTEX (github.com/BaaRai/ARTEX), modified from 2026-11-22. AGPL-3.0.'
+# Patch 6
+has "web/src/app/(main)/system/notify/page.tsx" 'from "@/lamplighter/notify-kinds"'
+has "web/src/app/(main)/system/notify/page.tsx" 'shownNotifyKinds(meta?.kinds ?? []).map'
+has "web/src/app/(main)/system/notify/page.tsx" 'Push findings to a webhook, Telegram or email'
+# Patch 7
+has web/src/i18n/index.ts '// { code: "tr", label: "Türkçe" },'
+has web/src/i18n/index.ts '// { code: "zh-CN", label: "简体中文" },'
+has web/scripts/i18n.test.mjs 'Lamplighter lists English only and always detects it'
+# Patch 8
+has "web/src/app/(main)/system/llm/page.tsx" 'React.useState<ProfileFormat>("openai")'
+# Patch 9
+has "web/src/app/(main)/_components/main-content.tsx" 'Upstream ARTEX ${latest} is available'
+# Patch 10
+has extension/manifest.json '"name": "Lamplighter Traffic Capture"'
+has extension/popup.html '<h1>Lamplighter Traffic Capture</h1>'
+has extension/background.js 'Set the Lamplighter URL and token first.'
+# Visible text outside the plan's table
+has "web/src/app/(main)/system/settings/noise-profile-card.tsx" 'requests Lamplighter itself sends'
+has server/notify_api.go 'a Lamplighter notification channel'
+has cmd/artex/main.go 'Lamplighter (ARTEX %s) backend listening'
+# Phase 1 and its follow-ups
+has server/server.go 's.registerLamplighterRoutes(mux)'
+has server/task_llm.go 'r.lamplighterOverride(ctx, sel)'
+has server/task_llm.go 'r.lamplighterHostedGate(r.currentFor(ctx))'
+has server/engine.go 'e.lamplighterEscalate('
+has server/engine.go 'repeat := e.lamplighterRepeatGuard(t.Guard.Hooks(), label, taskEmit)'
+has server/engine.go 'repeat.run(workCtx)'
+has web/src/navigation/sidebar/sidebar-items.ts '...lamplighterSystemItems'
+
+# The lantern, by git blob hash. A changed hash means the file is no longer the
+# lantern (or was re-rendered on purpose: then update the hash here).
+lantern() {
+  local want="$1" file="$2" got
+  if [ ! -f "$file" ]; then fail "$file: file missing"; return; fi
+  got=$(git hash-object "$file")
+  if [ "$got" = "$want" ]; then pass "$file: the lantern"; else fail "$file: not the lantern (blob $got)"; fi
+}
+lantern 3f599fc19d455e00c063f429fb83a43bf387ebc7 web/public/logo.svg
+lantern 48159e2580f97bc17e53647a2cad8710669ad573 web/public/logo.png
+lantern 2fee2bbbf5e531bd1380812b8c787f9652a89762 web/public/logo.webp
+lantern 3b43bbf1ba8819a3fc595a2c868a2feaefe954af web/src/app/icon.png
+lantern e76f8dd5f5c4165542bea79a6fbaa2b7a2ce70f9 web/src/app/favicon.ico
+
+# No new logo-like file (Next.js also picks up apple-icon.* and opengraph-image.*).
+known="web/public/logo.png web/public/logo.svg web/public/logo.webp web/src/app/favicon.ico web/src/app/icon.png"
+while IFS= read -r f; do
+  case " $known " in
+    *" $f "*) ;;
+    *) fail "$f: new logo-like file; make it the lantern and add it here" ;;
+  esac
+done < <(find web/public web/src/app -maxdepth 1 -type f \( -name 'logo*' -o -name 'icon*' -o -name 'favicon*' -o -name 'apple-icon*' -o -name 'opengraph-image*' -o -name 'twitter-image*' \) | sort)
+
+# No ARTEX logo text alternative anywhere in the page's source.
+if grep -rn 'alt="ARTEX' web/src >/dev/null 2>&1; then
+  fail "web/src: alt=\"ARTEX…\" found: $(grep -rln 'alt="ARTEX' web/src | tr '\n' ' ')"
+else
+  pass 'web/src: no alt="ARTEX"'
+fi
+
+printf '\n'
+if [ "$FAILED" -ne 0 ]; then
+  printf 'Lamplighter hook check FAILED: fix the rows above against docs/LAMPLIGHTER.md\n'
+  exit 1
+fi
+printf 'Lamplighter hook check passed\n'
