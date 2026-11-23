@@ -659,6 +659,10 @@ func TestConnection(ctx context.Context, c Config) (time.Duration, string, error
 		MaxTurns:       1,
 		MaxTokens:      8192,
 		NonStreaming:   !c.Stream, // use this profile's real send/receive mode for the connection test
+
+		// Lamplighter: offer no tools. Without this norma adds TaskOutput, TaskStop,
+		// TaskList and Monitor, and a reasoning model may call one instead of answering.
+		DisableBackgroundTasks: true,
 	}, "ping")
 	lat := time.Since(start)
 	if err != nil {

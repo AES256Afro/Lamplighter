@@ -50,6 +50,7 @@ and renaming them would conflict on every merge:
 | P1 | `server/engine.go` | `runIntent` builds `repeat := e.lamplighterRepeatGuard(t.Guard.Hooks(), label, taskEmit)` and sets `steerHooks.inner` to `repeat` instead of `t.Guard.Hooks()`; its four `worker.Execute`/`ExecuteWithMessage` calls take `repeat.run(workCtx)` instead of `workCtx`; the `lamplighterEscalate` call passes `repeat` | Repeat guard: refuses, then ends, a worker run that keeps making one tool call. It ends the run through a child context that only the guard cancels, so ARTEX does not read the end as a pause or a planner kill, and escalation still applies |
 | P1 | `web/src/navigation/sidebar/sidebar-items.ts` | Imports `@/lamplighter/nav` and spreads `lamplighterSystemItems` after the LLM entry | System > Model tiers in the menu |
 | P1 | `server/task_llm.go` | `streamHooks`: `current` returns `r.lamplighterHostedGate(r.currentFor(ctx))` instead of `r.currentFor(ctx)` | Hosted-token cap: refuses a task's calls to hosted profiles once the task has reached the cap, before anything is sent |
+| Fix | `agent/provider.go` | `TestConnection` sets `DisableBackgroundTasks: true` in its `agentcore.Options`, after a blank line and a comment so gofmt leaves ARTEX's lines alone | ARTEX passes the test an empty tool list, but norma adds `TaskOutput`, `TaskStop`, `TaskList` and `Monitor` unless this is set; a reasoning model called one instead of answering and the test failed with "the model returned no content" (see Model tiers). The test also stops offering `Monitor`, which starts a shell command, under `ModeBypass`. ARTEX's goal decomposer (`agent/goals.go`) already sets it |
 
 Strings Lamplighter changes are plain text, not `t()` calls. The page is English only (patch 7), and
 `npm run test:i18n` requires every `t()` key to exist in `tr.json` and `zh-CN.json`, which stay as
@@ -88,6 +89,7 @@ Upstream never edits these, so they never conflict.
 | `server/lamplighter_test.go` | Phase 1 tests; `TestWriteLamplighterTiers` needs PostgreSQL |
 | `server/lamplighter_repeat_test.go` | Repeat guard tests; `TestRepeatGuardEndsWorkerStep` and `TestRepeatGuardThenEscalation` run a worker step and need PostgreSQL |
 | `server/lamplighter_hostedcap_test.go` | Hosted-token cap tests; `TestLamplighterHostedCapGate`, `TestLamplighterEscalationHostedCap` and `TestLamplighterHostedCapAPI` need PostgreSQL |
+| `agent/lamplighter_conntest_test.go` | Connection-test tests: a fake OpenAI-compatible server that streams `reasoning_content`, then calls an offered tool or, offered none, answers "OK" |
 | `web/src/lamplighter/api.ts`, `web/src/lamplighter/nav.ts` | Phase 1: API client (tiers, Find models, hosted-token cap) and the menu entry |
 | `web/src/app/(main)/system/tiers/page.tsx` | Phase 1: the Model tiers page, with the hosted-token cap, Find models and the repeat limit |
 
@@ -138,14 +140,21 @@ Qwen3.5 9B (`TheCluster/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-MLX-mxfp4`), f
 SHA-256 `79e28eca…2a962741` as Hugging Face publishes it; profile #5). Both are loaded in LM
 Studio with a 65,536-token context and their profiles say `context_window_k` 64.
 
-The 4B profile has `reasoning_effort` set to `none`. This 4B build streams `reasoning_content`
-before its answer, and ARTEX's OpenAI-protocol path (norma) then returns no text: ARTEX's own
-profile test failed three times with "the model returned no content", while the same request
-straight to LM Studio ended in "OK". LM Studio ignores ARTEX's `thinking: {type: disabled}` and
-`chat_template_kwargs` for this model but honours `reasoning_effort: "none"`, which stops the
-reasoning; the test then passes (47-92 ms). The 9B build streams no reasoning and is unaffected.
-The LLM page's effort list has no `none`, so editing profile #5 there clears it: set it again
-through `POST /api/llm/profiles` with `"reasoning_effort": "none"`.
+The 4B profile has `reasoning_effort` set to `none`. It was set after ARTEX's profile test failed
+three times with this model ("the model returned no content"). The reasoning stream was
+not the cause: norma decodes `reasoning_content` and the answer after it correctly. ARTEX's test
+(`TestConnection`) passes norma an empty tool list, but norma v0.4.11 still adds four
+background-task tools (`TaskOutput`, `TaskStop`, `TaskList`, `Monitor`) unless
+`DisableBackgroundTasks` is set. After reasoning that it should output OK, the 4B model called
+`TaskOutput` or `TaskStop` instead in 4 of 8 tests on 2026-11-23, and with `MaxTurns: 1` the run
+ends after that tool turn with no text. Lamplighter now sets `DisableBackgroundTasks` in the test
+(hook table), and the 4B model with reasoning on then passed 10 of 10 tests (31 to 349
+`reasoning_content` chunks, then "OK"). The test no longer needs `reasoning_effort: "none"`.
+LM Studio ignores ARTEX's `thinking: {type: disabled}` and `chat_template_kwargs` for this model
+but honours `reasoning_effort: "none"`, which stops the reasoning (the test then took 47-92 ms).
+The 9B build streams no reasoning and passed the test before the fix. The LLM page's effort list
+has no `none`, so editing profile #5 there clears it: set it again through
+`POST /api/llm/profiles` with `"reasoning_effort": "none"`.
 
 Find models reads LM Studio's `/api/v0/models` for the context each model is loaded with, shows it,
 and gives a profile it creates that `context_window_k` (loaded tokens / 1024). It flags a model that
