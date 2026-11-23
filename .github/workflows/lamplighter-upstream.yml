@@ -28,8 +28,9 @@ name: lamplighter-upstream
 # an issue with the refusal and pushes nothing.
 #
 # The base input exists to test this workflow from a branch before the
-# workflow reaches main: the branch is made from, and the pull request opened
-# against, that base. The weekly run always uses main.
+# workflow reaches main: the branch, lamplighter/upstream-<date>-for-<base>, is
+# made from that base and the pull request opened against it. The weekly run
+# always uses main.
 
 on:
   schedule:
@@ -78,7 +79,11 @@ jobs:
           git fetch --no-tags upstream main
           new=$(git rev-list --count HEAD..upstream/main)
           up=$(git rev-parse --short upstream/main)
-          branch="lamplighter/upstream-$(date -u +%F)"
+          # A test run from another base gets its own name, so it never takes or
+          # blocks the weekly branch's.
+          suffix=""
+          if [ "$BASE" != main ]; then suffix="-for-$(printf %s "$BASE" | tr -c 'A-Za-z0-9._-' '-')"; fi
+          branch="lamplighter/upstream-$(date -u +%F)$suffix"
           {
             echo "new=$new"
             echo "upstream=$up"
@@ -91,7 +96,12 @@ jobs:
             exit 0
           fi
           if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null 2>&1; then
-            echo "Branch $branch exists already; nothing done." | tee -a "$GITHUB_STEP_SUMMARY"
+            if git merge-base --is-ancestor "origin/$branch" HEAD 2>/dev/null; then
+              why="it is already merged into $BASE; delete it to let this workflow make a new one today"
+            else
+              why="it is not merged into $BASE; its pull request may still be open"
+            fi
+            echo "Branch $branch exists already ($why); nothing done." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "state=exists" >> "$GITHUB_OUTPUT"
             exit 0
           fi

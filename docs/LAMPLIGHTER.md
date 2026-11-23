@@ -77,7 +77,9 @@ request's. Opening a pull request with GITHUB_TOKEN needs the repository setting
 GITHUB_TOKEN cannot push commits that change `.github/workflows`; when the push is refused, the job
 pushes with `LAMPLIGHTER_UPSTREAM_TOKEN` if that secret is set, and otherwise opens an issue with
 the refusal and pushes nothing. Its `base` input (default `main`) is for testing the workflow from a
-branch before the workflow reaches `main`.
+branch before the workflow reaches `main`; such a run names its branch
+`lamplighter/upstream-<date>-for-<base>`, so it never takes or blocks the weekly name. When the
+day's branch exists already the run does nothing and says whether that branch is merged.
 
 A clean merge can still break a hook (on 2026-11-23 upstream's new `logo.webp` merged cleanly with
 ARTEX's logo in it), so read the hook check's result before merging.
