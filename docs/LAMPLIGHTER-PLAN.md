@@ -202,6 +202,8 @@ Docker Desktop on Windows 11 with the WSL2 backend, running the same `docker com
 
 ### To check on a Windows PC
 
+Step by step, for the owner's PC blackbox: `docs/HANDOFF-WINDOWS.md`. It clones inside WSL rather than with Git for Windows, so file permissions and LF line endings hold.
+
 1. Clone with Git for Windows; confirm `start.sh` and `scripts/*.sh` stay LF (`git ls-files --eol`).
 2. Build and start under Docker Desktop; open http://localhost:8787.
 3. Models on that PC: LM Studio or Ollama for Windows on ports 1234 and 11434, reached as `host.docker.internal`, which Docker Desktop provides on Windows as on macOS. Find models (section 5) checks those addresses already.
