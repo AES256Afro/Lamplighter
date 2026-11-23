@@ -164,7 +164,6 @@ Lamplighter adds two guards of its own:
 
 ## More
 
-- `docs/GUIDE.md` is this guide.
 - `docs/LAMPLIGHTER.md`: every change Lamplighter makes to ARTEX, settings, measurements, and the Big Box steps.
 - `docs/HANDOFF-WINDOWS.md`: running it on Windows.
 - ARTEX's `README.md`: the full reference for its features and environment variables.
