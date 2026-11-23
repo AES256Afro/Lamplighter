@@ -38,7 +38,7 @@ website: https://github.com/AES256Afro/Lamplighter
 risk: high
 defaultExposure: tailnet
 image:
-  reference: ghcr.io/aes256afro/lamplighter:0.1.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  reference: ghcr.io/aes256afro/lamplighter:0.1.0@sha256:85f153ab780b016793a6e0d342e0fe8e68c83082c8abbd975464a9f526cf8cd0
   version: "0.1.0"
 ports:
   - id: web

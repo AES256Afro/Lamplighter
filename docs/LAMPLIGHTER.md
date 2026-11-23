@@ -293,7 +293,7 @@ every file is Lamplighter's own (table above).
 
 | Part | What |
 | --- | --- |
-| Image | `ghcr.io/aes256afro/lamplighter:0.1.0@sha256:<digest>`, a private package built for linux/amd64 by the `lamplighter-image` workflow from tag `lamplighter-v0.1.0` |
+| Image | `ghcr.io/aes256afro/lamplighter:0.1.0@sha256:85f153ab780b016793a6e0d342e0fe8e68c83082c8abbd975464a9f526cf8cd0`, a private package: an index of the linux/amd64 image and its build provenance, built by the `lamplighter-image` workflow from tag `lamplighter-v0.1.0` (run 45111204979, 2026-11-23) |
 | Database | PostgreSQL 16.15 (`postgres:16.15-alpine`, pinned by the same digest 11 apps in BoxPilot's catalog use) as the helper container `postgres`. Database and user `artex`, as in ARTEX's compose file; BoxPilot generates the password |
 | Page | Host port 8791, 8787 in the container. Tailnet only by default: bound to 127.0.0.1 and published by Tailscale Serve over HTTPS |
 | Recording proxy | Host port 8792, 8788 in the container. On 127.0.0.1 only, whatever reach is picked, because the proxy takes no credentials. `tailnet: unchanged` keeps Tailscale Serve off it: BoxPilot fronts every loopback TCP port whose tailnet mode is the default `serve` |
@@ -345,8 +345,14 @@ needs an arm64 build, which it does not have yet.
   printed a new token and was healthy again in 7 seconds, with a clean shutdown logged. The proxy
   was on 127.0.0.1:8792, `keys/` held `jwt.key` and `secret.key` (both 0600), and
   `host.docker.internal` resolved inside the container.
-- The image workflow's smoke job runs the same on GitHub's amd64 runner with the pushed image:
-  <smoke result>.
+- The image workflow, run 45111204979 on 2026-11-23 for `lamplighter-v0.1.0`: the build job, both
+  images built and pushed, took 11 minutes 36 seconds; an anonymous request for the image got HTTP 401, so the package is private. Its
+  smoke job pulled the pushed image on GitHub's amd64 runner and started it from the compose file
+  BoxPilot's `renderCompose` makes of the manifest: healthy 5 seconds after start, `/api/ready`
+  answered `{"ready":true}`, the page's title is Lamplighter's, the setup token was in the last 200
+  log lines, the startup line read "Lamplighter (ARTEX 0.7.0+lamplighter.0.1.0)", the proxy was on
+  127.0.0.1:8792 only, the container ran x86_64, and `host.docker.internal` resolved to
+  172.17.0.1, the Docker bridge's gateway.
 
 ### The owner's steps
 
@@ -364,8 +370,9 @@ Only the owner does these. Nobody else types, stores or asks for the token.
 3. **Add the app.** Same tab → Add or replace: paste `boxpilot/lamplighter.yaml` from `main`, or
    use "Or choose a file". The preview shows `private-lamplighter`, Lamplighter and the image with
    its digest. Add, type the id `private-lamplighter`, and approve.
-4. **Install.** Apps → Lamplighter (marked private) → Install. Keep Tailnet only. The image is about
-   9 GB to download. The manifest's risk is high, so BoxPilot asks for approval at that tier.
+4. **Install.** Apps → Lamplighter (marked private) → Install. Keep Tailnet only. The image is large:
+   the arm64 build on the Mac is 9.07 GB unpacked; the amd64 download was not measured. The
+   manifest's risk is high, so BoxPilot asks for approval at that tier.
 5. **First sign-in.** Open the page from the app's sheet (`https://<Big Box's tailnet name>:8791`).
    It asks for the setup token and a password of at least 12 characters. The token is in the app's
    Logs: the line "Setup token for the /setup page". If it has scrolled out of the last 200 lines,
