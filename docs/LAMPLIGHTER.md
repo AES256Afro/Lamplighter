@@ -25,8 +25,8 @@ and renaming them would conflict on every merge:
 | # | File | Change | Reason |
 | --- | --- | --- | --- |
 | 1 | `web/src/config/app-config.ts` | `name`, `copyright` and `meta.title` say Lamplighter | Name in the sidebar and the browser tab |
-| 2 | `web/public/logo.svg`, `web/public/logo.png`, `web/src/app/icon.png`, `web/src/app/favicon.ico` | Replaced with a lantern | The old files carried the ARTEX wordmark |
-| 2 | `web/src/app/(main)/_components/sidebar/app-sidebar.tsx`, `web/src/app/(auth)/setup/page.tsx`, `web/src/app/(auth)/login/page.tsx` | `alt="Lamplighter"` on the logo `<img>` | Logo's text alternative |
+| 2 | `web/public/logo.svg`, `web/public/logo.png` (512 px), `web/public/logo.webp` (512 px), `web/src/app/icon.png` (192 px), `web/src/app/favicon.ico` | Replaced with a lantern, rendered from `logo.svg` at the sizes upstream uses | The old files carried the ARTEX wordmark. Upstream added `logo.webp` on 2026-11-08 (`b61306f`); it merges without conflict, so check it after every merge |
+| 2 | `web/src/app/(main)/_components/sidebar/app-sidebar.tsx`, `web/src/app/(auth)/setup/page.tsx`, `web/src/app/(auth)/login/page.tsx` | `alt="Lamplighter"` on the logo `<img>`, inside upstream's `<picture>` with the WebP source | Logo's text alternative |
 | 3 | `web/src/app/(auth)/login/page.tsx` | "continue using Lamplighter"; the read-only username field shows `Lamplighter` | Sign-in wording. `api.login("ARTEX", …)` is unchanged: the server requires that username |
 | 3 | `web/src/app/(auth)/setup/page.tsx` | "First time using Lamplighter?" | Setup wording |
 | 3 | `web/src/app/(main)/_components/sidebar/change-password-dialog.tsx` | `<b>Lamplighter</b>` as the fixed username | Shown username |
@@ -54,6 +54,14 @@ and renaming them would conflict on every merge:
 Strings Lamplighter changes are plain text, not `t()` calls. The page is English only (patch 7), and
 `npm run test:i18n` requires every `t()` key to exist in `tr.json` and `zh-CN.json`, which stay as
 ARTEX ships them.
+
+## Upstream merges
+
+Each merge of `upstream/main` goes through a pull request so CI runs on it first.
+
+| Date | Upstream | Commits | Conflicts and how they were resolved |
+| --- | --- | --- | --- |
+| 2026-11-23 | `38c7477` | 25 | Upstream shipped the logo at display size with a WebP copy (`b61306f`). `logo.png` and `icon.png` conflicted (binary): replaced with the lantern at 512 and 192 px. `logo.webp` merged cleanly but carried ARTEX's logo: replaced with the lantern. The three `<img>` lines conflicted: took upstream's `<picture>` markup with `alt="Lamplighter"`. Every hook above checked present afterwards |
 
 ## Lamplighter's own files
 
