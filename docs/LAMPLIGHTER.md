@@ -448,8 +448,8 @@ fallback off, repeat limit 8, hosted cap 1,000,000.
   `stop_reason: refusal` and `stop_details.category: "cyber"` ("Cyber safeguards flagged this message.
   If this is legitimate security work, you can apply for the Cyber Verification Program…"). The
   escalated run stopped in the middle of writing a `curl` loop; Lamplighter recorded that it ended and
-  wrote back nothing. 3 of the task's 9 Claude calls were refused. Tasks 5 to 7 on 2026-11-22 and
-  2026-11-23 had no refusal. The task was paused at 04:35:26, before the planner's next heartbeat, so
+  wrote back nothing. 3 of the task's 9 Claude calls were refused; tasks 5 to 7 made 25 Claude calls and none was
+  refused (LLM records). The task was paused at 04:35:26, before the planner's next heartbeat, so
   no more flagged requests were sent. Whether ARTEX's failover pool would move a refused call to a
   local profile was not checked: fallback was off.
 - **Hosted-token cap: not reached, not exercised.** Hosted: 9 calls, 187,465 input and 2,210 output
@@ -457,7 +457,7 @@ fallback off, repeat limit 8, hosted cap 1,000,000.
   254,147 input and 1,997 output tokens. The cap wrote no note, as expected below it. It was checked
   live on task 7 (Model tiers).
 - **No finding.** Juice Shop's uncompressed `/ftp` reply declares `Content-Length: 11320` and sends
-  11,308 bytes (curl exits 18, partial transfer), every time. The recording proxy waits 6 seconds for
+  11,308 bytes (curl exits 18, partial transfer), in all 4 direct requests made. The recording proxy waits 6 seconds for
   the missing bytes and answers 502. Asked with `Accept-Encoding: gzip` the reply is whole (3,926
   bytes through the proxy), which is how task 3 captured it on 2026-11-22. The worker's plain `curl`
   got the 502, and it recorded `/ftp` as ruled out in the task's coverage, which is wrong. `/`,
