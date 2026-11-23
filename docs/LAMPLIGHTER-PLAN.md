@@ -17,7 +17,7 @@ Written 2026-11-22 from ARTEX at commit `94757c5`, norma at `facbfad`, ScopeSent
 | Repository | Private, on the owner's GitHub account |
 | Features | All of ARTEX's. Hidden: DingTalk, Feishu, WeCom notifiers; Turkish and Simplified Chinese pages |
 | Kept on purpose | Brave, Tavily, Keenable search; ScopeSentry sync; all 11 skills; hosted model providers |
-| Models | Tiers: a hosted model for the hardest decisions, local models for bulk work, from any source: this computer, Big Box through BoxPilot, servers on the network, hosted APIs |
+| Models | Tiers: a hosted model for the hardest decisions, local models for bulk work, from any source: this computer, Big Box through BoxPilot, servers on the network, hosted APIs. Until a video card and more memory are added, local tiers use only Qwen 4B and 9B uncensored models, not the ~30B the strong tier calls for in section 5 (owner, 2026-11-23) |
 | Where it runs | Built on this computer; run for real on Big Box under BoxPilot, tailnet only. Later also on Windows, not only macOS and Linux (owner, 2026-11-22; section 13) |
 | ScopeSentry server | Not at the start (section 9) |
 

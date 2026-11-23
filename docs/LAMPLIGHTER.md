@@ -131,7 +131,26 @@ example `tar -czf backups/lamplighter-keys-<time>.tar.gz keys` (`backups/` is gi
 
 ## Model tiers (Phase 1)
 
-System > Model tiers sets three profiles. Saving binds:
+System > Model tiers sets three profiles. On this Mac, until a video card and more memory are
+added, the local tiers use only Qwen 4B and 9B uncensored models (owner, 2026-11-23): strong is
+Qwen3.5 9B (`TheCluster/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-MLX-mxfp4`), fast is Qwen3.5 4B
+(`HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive`, Q4_K_M GGUF, 2,707,513,696 bytes,
+SHA-256 `79e28eca…2a962741` as Hugging Face publishes it; profile #5). Both are loaded in LM
+Studio with a 65,536-token context and their profiles say `context_window_k` 64.
+
+The 4B profile has `reasoning_effort` set to `none`. This 4B build streams `reasoning_content`
+before its answer, and ARTEX's OpenAI-protocol path (norma) then returns no text: ARTEX's own
+profile test failed three times with "the model returned no content", while the same request
+straight to LM Studio ended in "OK". LM Studio ignores ARTEX's `thinking: {type: disabled}` and
+`chat_template_kwargs` for this model but honours `reasoning_effort: "none"`, which stops the
+reasoning; the test then passes (47-92 ms). The 9B build streams no reasoning and is unaffected.
+The LLM page's effort list has no `none`, so editing profile #5 there clears it: set it again
+through `POST /api/llm/profiles` with `"reasoning_effort": "none"`.
+
+Find models leaves `context_window_k` at 0 (ARTEX's 200K default) on the profiles it creates; set
+it to the context the model is loaded with.
+
+Saving binds:
 
 | Tier | Agents |
 | --- | --- |
