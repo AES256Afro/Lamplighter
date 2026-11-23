@@ -1,0 +1,3 @@
+# A BoxPilot checkout for the manifest check (CI puts one here) and its one dependency.
+.boxpilot/
+node_modules/

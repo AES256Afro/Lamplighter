@@ -1,0 +1,16 @@
+{
+  "name": "lamplighter-boxpilot",
+  "private": true,
+  "description": "Checks boxpilot/lamplighter.yaml, Lamplighter's BoxPilot private app, with BoxPilot's own catalog code",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "check": "node check-manifest.mjs",
+    "render": "node render-compose.mjs"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  }
+}

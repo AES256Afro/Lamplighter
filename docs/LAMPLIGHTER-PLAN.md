@@ -119,6 +119,7 @@ The task in the owner's screenshot used 1.3M input and 96k output tokens, most o
 
 1. **A BoxPilot app** (`boxpilot/lamplighter.yaml`, schema version 2, validated the way Porchlight's is): Lamplighter's image with its own PostgreSQL, `defaultExposure: tailnet`, `extraHosts: ["host.docker.internal:host-gateway"]`, a connection to the `ollama` app.
 2. **Ports.** ARTEX's 8787 is BoxPilot's own port. Taken in the catalog: 4747 (Porchlight), 8088 (Open WebUI), 8089 (SearXNG), 8115 (AnythingLLM), 8420 (LLMCoach), 8790 (BaselineWatch), 8797 (TheySpy), 11434 (Ollama), 5432 (PostgreSQL). Pick two free ports for the page and the recording proxy.
+   Chosen 2026-11-23: 8791 for the page and 8792 for the proxy, on 127.0.0.1 only. By then the catalog had 176 manifests, and 8795, 8796 and 8798 were taken too (docs/LAMPLIGHTER.md, "Big Box").
 3. **Models.** BoxPilot's `ollama` and `open-webui` apps declare `modelRunner: ollama` and publish port 11434. BoxPilot has no discovery API for apps (its manifest `connections` are labels), so Find models checks `host.docker.internal:11434`.
 4. **Search.** SearXNG on Big Box as an ARTEX custom HTTP tool (System → Tools), calling its JSON search. Configuration only.
 5. **Alerts.** ntfy on Big Box through ARTEX's generic webhook notifier. Configuration only.
