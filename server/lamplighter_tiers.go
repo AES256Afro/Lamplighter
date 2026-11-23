@@ -9,7 +9,8 @@ package server
 // llm_pool_bind_fallback on, a bound profile that fails falls through to the
 // globally active profile first (poolChain), so making the frontier profile the
 // active one is what "a local tier falls back to frontier" means here.
-// Escalation is the only part that acts per run: lamplighter_escalate.go.
+// Escalation and the repeat guard are the parts that act per run:
+// lamplighter_escalate.go and lamplighter_repeat.go.
 
 import (
 	"encoding/json"
@@ -55,6 +56,10 @@ type lamplighterTiers struct {
 	// Escalate: a worker step on a local tier that writes nothing back is run
 	// once more on the frontier profile (lamplighter_escalate.go).
 	Escalate bool `json:"escalate"`
+	// RepeatLimit: identical tool calls in a row a worker run may make before
+	// the repeat guard refuses the next one (lamplighter_repeat.go). 0 = the
+	// default, defaultRepeatLimit; -1 = guard off.
+	RepeatLimit int `json:"repeat_limit"`
 }
 
 func (t lamplighterTiers) profile(tier string) *int64 {
@@ -78,6 +83,17 @@ func (t lamplighterTiers) local(id int64) bool {
 	return (t.Strong != nil && *t.Strong == id) || (t.Fast != nil && *t.Fast == id)
 }
 
+// repeatLimit is the repeat guard's limit in effect; 0 = guard off.
+func (t lamplighterTiers) repeatLimit() int {
+	switch {
+	case t.RepeatLimit == 0:
+		return defaultRepeatLimit
+	case t.RepeatLimit < 0:
+		return 0
+	}
+	return t.RepeatLimit
+}
+
 // validate checks the switches against the profiles chosen. Whether each
 // profile exists is checked by the handler, which has the database.
 func (t lamplighterTiers) validate() error {
@@ -86,6 +102,10 @@ func (t lamplighterTiers) validate() error {
 	}
 	if t.Escalate && t.Frontier == nil {
 		return errors.New("escalation needs a frontier profile")
+	}
+	// 1 is refused too: it would refuse a single retry of a call.
+	if t.RepeatLimit < -1 || t.RepeatLimit == 1 || t.RepeatLimit > maxRepeatLimit {
+		return fmt.Errorf("repeat_limit must be -1 (off), 0 (the default, %d) or 2 to %d", defaultRepeatLimit, maxRepeatLimit)
 	}
 	return nil
 }
@@ -130,6 +150,8 @@ type tiersView struct {
 	PoolEnabled      bool   `json:"pool_enabled"`
 	PoolBindFallback bool   `json:"pool_bind_fallback"`
 	ActiveProfileID  *int64 `json:"active_profile_id"`
+	// RepeatLimitDefault is the limit a repeat_limit of 0 means, for the page.
+	RepeatLimitDefault int `json:"repeat_limit_default"`
 }
 
 func (s *Server) lamplighterTiersView(pg *db.DB) (tiersView, error) {
@@ -137,7 +159,8 @@ func (s *Server) lamplighterTiersView(pg *db.DB) (tiersView, error) {
 	if err != nil {
 		return tiersView{}, err
 	}
-	v := tiersView{Tiers: t, PoolEnabled: s.m.LLMPoolEnabled(), PoolBindFallback: s.m.LLMPoolBindFallback()}
+	v := tiersView{Tiers: t, PoolEnabled: s.m.LLMPoolEnabled(), PoolBindFallback: s.m.LLMPoolBindFallback(),
+		RepeatLimitDefault: defaultRepeatLimit}
 	profiles, err := pg.ListProfiles()
 	if err != nil {
 		return tiersView{}, err

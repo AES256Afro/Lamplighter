@@ -347,7 +347,7 @@ func TestLamplighterEscalationHostedCap(t *testing.T) {
 			return "", agent.WriteCounts{Facts: 1}, nil
 		}
 		_, _, _ = e.lamplighterEscalate(context.Background(), context.Background(), f.task, "w1", intent,
-			false, "", agent.WriteCounts{}, nil, emit, run)
+			false, "", agent.WriteCounts{}, nil, emit, nil, run) // nil: no repeat guard
 		return ran, notes
 	}
 

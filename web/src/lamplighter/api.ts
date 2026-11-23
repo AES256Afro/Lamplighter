@@ -10,6 +10,9 @@ export interface LamplighterTiers {
   fast: number | null;
   fallback: boolean;
   escalate: boolean;
+  // Identical tool calls in a row a worker run may make (server/lamplighter_repeat.go).
+  // 0 = the default (repeat_limit_default); -1 = the repeat guard is off.
+  repeat_limit: number;
 }
 
 export interface TierAgent {
@@ -27,6 +30,7 @@ export interface TiersView {
   pool_enabled: boolean;
   pool_bind_fallback: boolean;
   active_profile_id: number | null;
+  repeat_limit_default: number;
 }
 
 export interface ModelAddresses {
