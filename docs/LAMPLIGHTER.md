@@ -84,6 +84,21 @@ day's branch exists already the run does nothing and says whether that branch is
 A clean merge can still break a hook (on 2026-11-23 upstream's new `logo.webp` merged cleanly with
 ARTEX's logo in it), so read the hook check's result before merging.
 
+Runs of this version of the workflow, started by hand from the branch of PR #5 before it reached
+`main` (2026-11-23):
+
+| Run | Base | What happened |
+| --- | --- | --- |
+| [45110899319](https://github.com/AES256Afro/Lamplighter/actions/runs/45110899319) | `main` | "main already has upstream 38c7477": ARTEX's `main` had no commit since 2026-11-22 22:01 UTC. Nothing pushed |
+| [45110910403](https://github.com/AES256Afro/Lamplighter/actions/runs/45110910403) | `lamplighter/hosted-token-cap` | 25 upstream commits to merge, but the day's branch name was taken by `lamplighter/upstream-2026-11-23`, the branch PR #3 was merged from, so it did nothing. A run from another base now names its own branch |
+| [45111081342](https://github.com/AES256Afro/Lamplighter/actions/runs/45111081342) | `lamplighter/hosted-token-cap` (a branch from before the first upstream merge) | Merged ARTEX `38c7477` (25 commits), hit the five conflicts the first merge had (`logo.png`, `icon.png`, the login, setup and sidebar pages), opened issue #6 naming them, and pushed no branch. Issue #6 was closed as a proof run |
+
+Not run yet: the clean-merge path (push, pull request, CI dispatched on the branch and its checks
+on the pull request), because ARTEX had nothing new. It needs PR #5 in `main` (the merge branch's
+`ci.yml` must have `workflow_dispatch`) and a new upstream commit. `lamplighter/upstream-2026-11-23`
+still exists and is merged, so a run on `main` on 2026-11-23 stops at "exists already"; later
+Mondays' names are free.
+
 | Date | Upstream | Commits | Conflicts and how they were resolved |
 | --- | --- | --- | --- |
 | 2026-11-23 | `38c7477` | 25 | Upstream shipped the logo at display size with a WebP copy (`b61306f`). `logo.png` and `icon.png` conflicted (binary): replaced with the lantern at 512 and 192 px. `logo.webp` merged cleanly but carried ARTEX's logo: replaced with the lantern. The three `<img>` lines conflicted: took upstream's `<picture>` markup with `alt="Lamplighter"`. Every hook above checked present afterwards |
@@ -378,3 +393,76 @@ than 30 days ago is marked "more than 30 days old", and an import that brings on
 **Using it for a task**: create the task with that company selected. ARTEX writes a task scope row of
 kind `company`, and the task's scope is every asset linked to the company: the imported domains and
 hosts, plus anything later attributed to it.
+
+## Rebuild and live run, 2026-11-23 (task 8)
+
+**Rebuild.** Backup first, in the main checkout: `backups/artex-db-20261123T041744Z.sql.gz`
+(6,050,967 bytes; `gunzip -t` passes; 65 `COPY` blocks), `backups/artex-data-20261123T041744Z.tar.gz`
+and `backups/lamplighter-keys-20261123T041746Z.tar.gz` (`secret.key`, `jwt.key`). Both images were
+built from the PR #5 branch at `3792ac3`, which has `main` at `fd2b295` merged in, PR #4 included:
+`lamplighter:local` 9.07 GB, `artex:local` 8.08 GB. Only the `artex` container was recreated, from the
+main checkout's compose project with `--no-build --no-deps`, so it kept the database, `data/`, `keys/`
+and `.env`. It started at 04:22:54 UTC with no error in its log. The later commit `5446883` (toast
+wording) is not in the running image.
+
+**PR #4, the profile test with no tools**, through `POST /api/llm/test` on the stored profiles: Qwen
+3.5 4B (#5) passed 5 of 5 as stored (`reasoning_effort` `none`, 54 to 147 ms) and 10 of 10 with
+`reasoning_effort` `medium`, the case that failed before PR #4 (1,134 to 14,216 ms; the time is the
+model reasoning before "OK"); Qwen 3.5 9B (#1) passed 3 of 3; Claude Sonnet 5.5 (#4) passed 1 of 1.
+
+**The Porchlight sample** was made by Porchlight's own `buildScope` and `scopeExport`
+(`cli/src/monitor/scope.ts` at `3b5948b`, Porchlight's scope-export worktree), fed a stub monitor that
+lists `juice-shop.test` as verified (2026-11-21T04:20:55.026Z) with the names `juice-shop.test` and
+`shop.juice-shop.test`, and `unproven.test` as not verified. The file, `porchlight-scope-2026-11-23.json`,
+held the verified domain only. Juice Shop answers to both names through network aliases on
+`lamplighter_default` (`juice-shop` kept).
+
+- A copy with one host changed to `shop.juice-shop.example` was refused whole ("domain juice-shop.test:
+  host shop.juice-shop.example is neither juice-shop.test nor a subdomain of it") and created no
+  company. The file itself then created company #1 "Juice Shop (Porchlight sample)" with the scope rule
+  `juice-shop.test` (reason `porchlight`), root domain asset #15 and subdomain asset #17, both linked
+  to the company, no address. Importing it again changed nothing but the import time (1 rule already
+  there, 0 added).
+- The Porchlight tab, seen in the image's headless Chromium (the app's browser pane refuses
+  127.0.0.1:8787): it lists the domain, its company, "2026-11-21 (2 days ago)" and 2 hosts, with no
+  page error. A file verified 40 days earlier, uploaded through the page's own form into a throwaway
+  company, was reported and listed as "more than 30 days old"; that company and its 2 assets were then
+  deleted.
+
+**Task 8** was created with company #1 and no other target, the goal being whether
+`http://juice-shop.test:3000/ftp` lists and serves files without signing in. The model tiers were as
+set: frontier Claude Sonnet 5.5 (#4), strong Qwen 3.5 9B (#1), fast Qwen 3.5 4B (#5), escalation on,
+fallback off, repeat limit 8, hosted cap 1,000,000.
+
+- **Scope from the Porchlight file: verified.** The task's scope rows are the company (written at
+  creation) and the root domain `juice-shop.test` and subdomain `shop.juice-shop.test`, which the goal
+  decomposer added from the description (which named them too). Coverage counted 3 assets in scope: the
+  two imported names and a service asset `juice-shop.test` that the worker's traffic created, which the
+  `porchlight` rule attributed to company #1. Every request went to `juice-shop.test`.
+- **Repeat guard: fired at the default limit.** The Qwen worker sent one `record_coverage` call with the
+  same input 8 times (04:27:00 to 04:27:23 UTC); the 9th was refused with the reminder (04:27:27) and
+  the 10th ended the run (04:27:31). Both notes are in the task's activity.
+- **Escalation: fired.** At 04:27:31 the step, which had written back nothing, was rerun on Claude
+  (#4).
+- **Claude refused.** The escalated run's 2 calls and the planner's next round ended with
+  `stop_reason: refusal` and `stop_details.category: "cyber"` ("Cyber safeguards flagged this message.
+  If this is legitimate security work, you can apply for the Cyber Verification Program…"). The
+  escalated run stopped in the middle of writing a `curl` loop; Lamplighter recorded that it ended and
+  wrote back nothing. 3 of the task's 9 Claude calls were refused. Tasks 5 to 7 on 2026-11-22 and
+  2026-11-23 had no refusal. The task was paused at 04:35:26, before the planner's next heartbeat, so
+  no more flagged requests were sent. Whether ARTEX's failover pool would move a refused call to a
+  local profile was not checked: fallback was off.
+- **Hosted-token cap: not reached, not exercised.** Hosted: 9 calls, 187,465 input and 2,210 output
+  tokens, 189,675 of the 1,000,000 cap (goals 2 calls, planner 5, escalated worker 2). Local: 14 calls,
+  254,147 input and 1,997 output tokens. The cap wrote no note, as expected below it. It was checked
+  live on task 7 (Model tiers).
+- **No finding.** Juice Shop's uncompressed `/ftp` reply declares `Content-Length: 11320` and sends
+  11,308 bytes (curl exits 18, partial transfer), every time. The recording proxy waits 6 seconds for
+  the missing bytes and answers 502. Asked with `Accept-Encoding: gzip` the reply is whole (3,926
+  bytes through the proxy), which is how task 3 captured it on 2026-11-22. The worker's plain `curl`
+  got the 502, and it recorded `/ftp` as ruled out in the task's coverage, which is wrong. `/`,
+  `/robots.txt` and `/ftp/acquisitions.md` pass through the proxy with 200. This is Juice Shop's reply,
+  not a Lamplighter change; recreating the Juice Shop container was not tried.
+
+**Not verified in this run**: a finding bound to captured traffic; the hosted cap refusing a call
+(task 7 did); the weekly workflow's clean-merge path (see "Upstream merges").
