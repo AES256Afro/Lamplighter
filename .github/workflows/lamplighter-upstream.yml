@@ -10,14 +10,15 @@ name: lamplighter-upstream
 # - The merge conflicts: it opens an issue naming the conflicting files and
 #   pushes nothing.
 # - Otherwise: it runs scripts/lamplighter-hooks.sh on the merge, pushes the
-#   branch, opens a pull request and starts ci.yml on the branch.
+#   branch, opens a pull request and starts the pull request checks on the
+#   branch: ci.yml and lamplighter-boxpilot.yml.
 #
 # Tokens. Everything runs on the built-in GITHUB_TOKEN. Events that token makes
 # start no workflow, except workflow_dispatch and repository_dispatch, so the
-# pull request it opens does not start ci.yml. The job therefore dispatches
-# ci.yml on the branch (ci.yml's workflow_dispatch trigger is a Lamplighter
-# hook); that run's checks belong to the branch's head commit, which is the
-# pull request's. Opening a pull request with GITHUB_TOKEN needs the
+# pull request it opens does not start ci.yml or lamplighter-boxpilot.yml. The
+# job therefore dispatches both on the branch (ci.yml's workflow_dispatch
+# trigger is a Lamplighter hook); those runs' checks belong to the branch's
+# head commit, which is the pull request's. Opening a pull request with GITHUB_TOKEN needs the
 # repository setting "Allow GitHub Actions to create and approve pull
 # requests" (set through the API on 2026-11-23, docs/LAMPLIGHTER.md).
 #
@@ -46,7 +47,7 @@ permissions:
   contents: write # push the merge branch
   pull-requests: write # open the pull request
   issues: write # open an issue on a conflict or a refused push
-  actions: write # dispatch ci.yml on the merge branch
+  actions: write # dispatch the pull request checks on the merge branch
 
 concurrency:
   group: lamplighter-upstream
@@ -207,7 +208,7 @@ jobs:
             echo
             echo "- Hook check (\`scripts/lamplighter-hooks.sh\`): **$HOOKS**"
             grep '^FAIL' "$RUNNER_TEMP/hooks.txt" | sed 's/^/  - /' || true
-            echo "- CI: started on this branch with \`workflow_dispatch\`, because a pull request opened with GITHUB_TOKEN starts no workflow. Its checks appear on this pull request's commit."
+            echo "- Checks: \`ci.yml\` and \`lamplighter-boxpilot.yml\` started on this branch with \`workflow_dispatch\`, because a pull request opened with GITHUB_TOKEN starts no workflow. Their checks appear on this pull request's commit."
             echo
             echo "Before merging: read the hook check, resolve any failed hook against \`docs/LAMPLIGHTER.md\`, add a row to its \"Upstream merges\" table, and merge with a merge commit, never a squash or rebase, so upstream's history stays in \`main\`."
           } > "$body"
@@ -215,17 +216,25 @@ jobs:
             --title "Merge upstream ARTEX $UP ($NEW commits)" --body-file "$body")
           echo "Opened $pr" | tee -a "$GITHUB_STEP_SUMMARY"
 
-          gh workflow run ci.yml --repo "$REPO" --ref "$BRANCH"
-          run=""
-          for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-            sleep 5
-            run=$(gh run list --repo "$REPO" --workflow ci.yml --branch "$BRANCH" --event workflow_dispatch \
-              --limit 1 --json url --jq '.[0].url // ""')
-            [ -n "$run" ] && break
+          # The workflows that run on a pull request. A failed dispatch is reported
+          # and the next is still tried.
+          for wf in ci.yml lamplighter-boxpilot.yml; do
+            if ! gh workflow run "$wf" --repo "$REPO" --ref "$BRANCH"; then
+              gh pr comment "$pr" --repo "$REPO" --body "Could not start $wf on this branch; start it by hand."
+              echo "Could not dispatch $wf on $BRANCH." | tee -a "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            run=""
+            for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              sleep 5
+              run=$(gh run list --repo "$REPO" --workflow "$wf" --branch "$BRANCH" --event workflow_dispatch \
+                --limit 1 --json url --jq '.[0].url // ""')
+              [ -n "$run" ] && break
+            done
+            if [ -n "$run" ]; then
+              gh pr comment "$pr" --repo "$REPO" --body "Started $wf on this branch: $run"
+              echo "$wf: $run" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "$wf was dispatched on $BRANCH, but its run did not appear within 60 seconds." | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
           done
-          if [ -n "$run" ]; then
-            gh pr comment "$pr" --repo "$REPO" --body "CI started on this branch: $run"
-            echo "CI: $run" | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            echo "CI was dispatched on $BRANCH, but its run did not appear within 60 seconds." | tee -a "$GITHUB_STEP_SUMMARY"
-          fi

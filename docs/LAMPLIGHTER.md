@@ -67,13 +67,13 @@ fetches ARTEX's `main` without tags; when there is nothing new it stops. Otherwi
 
 - On a conflict it opens an issue naming the conflicting files and pushes nothing.
 - Otherwise it runs `scripts/lamplighter-hooks.sh` on the merge, pushes the branch, opens a pull
-  request with the hook check's result, starts `ci.yml` on the branch with `workflow_dispatch` and
-  comments the CI run's link on the pull request.
+  request with the hook check's result, starts the two pull request checks, `ci.yml` and
+  `lamplighter-boxpilot.yml`, on the branch with `workflow_dispatch`, and comments each run's link on
+  the pull request.
 
 It runs on the built-in GITHUB_TOKEN. Events made with that token start no workflow (except
-`workflow_dispatch` and `repository_dispatch`), so the pull request it opens does not start `ci.yml`
-by itself; the dispatched run's checks belong to the branch's head commit, which is the pull
-request's. Opening a pull request with GITHUB_TOKEN needs the repository setting in the table below.
+`workflow_dispatch` and `repository_dispatch`), so the pull request it opens starts neither check by
+itself; the dispatched runs' checks belong to the branch's head commit, which is the pull request's. Opening a pull request with GITHUB_TOKEN needs the repository setting in the table below.
 GITHUB_TOKEN cannot push commits that change `.github/workflows`; when the push is refused, the job
 pushes with `LAMPLIGHTER_UPSTREAM_TOKEN` if that secret is set, and otherwise opens an issue with
 the refusal and pushes nothing. Its `base` input (default `main`) is for testing the workflow from a
@@ -112,10 +112,10 @@ Upstream never edits these, so they never conflict.
 | `docs/LAMPLIGHTER.md` | This file |
 | `docs/LAMPLIGHTER-PLAN.md` | The fork plan, approved 2026-11-22 |
 | `web/src/lamplighter/notify-kinds.ts` | The notifier kinds the page hides (patch 6) |
-| `Dockerfile.lamplighter` | Patch 11: ARTEX's image plus naabu 2.7.0, tlsx 1.4.0, gau 2.2.4, Opengrep 1.33.1, testssl.sh 3.2.5, Impacket 0.13.1 and NetExec 1.5.1, each pinned by SHA-256 or commit |
+| `Dockerfile.lamplighter` | Patch 11: ARTEX's image plus naabu 2.7.0, tlsx 1.4.0, gau 2.2.4, Opengrep 1.33.1, testssl.sh 3.2.5, Impacket 0.13.1 and NetExec 1.5.1, each pinned by SHA-256 or commit. A HEALTHCHECK on `GET /api/ready`, which BoxPilot waits for (Big Box, below) |
 | `docker-compose.lamplighter.yml` | Patch 11: builds ARTEX's image (service `artex-image`, scale 0) and runs `lamplighter:local` as the `artex` service |
 | `scripts/lamplighter-hooks.sh` | Checks every hook in the table above by a marker string, that each logo and icon file is still the lantern (git blob hash) and that no new logo-like file or `alt="ARTEX"` has appeared. Run it after every upstream merge; update it with the table |
-| `.github/workflows/lamplighter-upstream.yml` | Weekly (Mondays 06:17 UTC, or by hand): merges `upstream/main` into `lamplighter/upstream-<date>`, runs the hook check, pushes the branch, opens a pull request and dispatches `ci.yml` on it, all with GITHUB_TOKEN; on a conflict, an issue naming the files and no push (see "Upstream merges") |
+| `.github/workflows/lamplighter-upstream.yml` | Weekly (Mondays 06:17 UTC, or by hand): merges `upstream/main` into `lamplighter/upstream-<date>`, runs the hook check, pushes the branch, opens a pull request and dispatches `ci.yml` and `lamplighter-boxpilot.yml` on it, all with GITHUB_TOKEN; on a conflict, an issue naming the files and no push (see "Upstream merges") |
 | `server/lamplighter_tiers.go` | Phase 1: tier settings, the bindings a save writes, the fallback switches, the repeat limit, `GET/PUT /api/lamplighter/tiers`, and the route hook (which also registers the hosted-cap routes) |
 | `server/lamplighter_escalate.go` | Phase 1: the escalation rule (`decideEscalation`), the per-run override and the engine step, which does not escalate to a hosted frontier profile once the task has reached the hosted-token cap |
 | `server/lamplighter_repeat.go` | Phase 1: the repeat guard |
@@ -131,6 +131,12 @@ Upstream never edits these, so they never conflict.
 | `agent/lamplighter_conntest_test.go` | Connection-test tests: a fake OpenAI-compatible server that streams `reasoning_content`, then calls an offered tool or, offered none, answers "OK" |
 | `web/src/lamplighter/api.ts`, `web/src/lamplighter/nav.ts` | Phase 1: API client (tiers, Find models, hosted-token cap, Porchlight scope import) and the menu entry |
 | `web/src/app/(main)/system/tiers/page.tsx` | Phase 1: the Model tiers page, with the hosted-token cap, Find models and the repeat limit |
+| `boxpilot/lamplighter.yaml` | Phase 2: the BoxPilot private app `private-lamplighter` that runs Lamplighter on Big Box (Big Box, below) |
+| `boxpilot/check-manifest.mjs`, `boxpilot/lib.mjs` | Phase 2: checks the manifest against ARTEX's Dockerfile and code, then with BoxPilot's own code: saved as Apps → Private apps saves it, listed by BoxPilot's catalog service, its host ports against every catalog manifest, its compose file rendered for both reaches. `npm --prefix boxpilot run check` |
+| `boxpilot/render-compose.mjs` | Phase 2: writes the compose project BoxPilot's `renderCompose` makes of the manifest, optionally with another image, to try an image without BoxPilot |
+| `boxpilot/package.json`, `boxpilot/package-lock.json`, `boxpilot/.gitignore` | Phase 2: the check's one dependency (`yaml` 2.9.1, as BoxPilot and Porchlight use); a BoxPilot checkout at `boxpilot/.boxpilot` is ignored |
+| `.github/workflows/lamplighter-boxpilot.yml` | Phase 2: runs the manifest check on every pull request and push to `main`, against BoxPilot v1.254.0 (`67b81f6`); also on `workflow_dispatch`, which the weekly upstream workflow uses for its pull request |
+| `.github/workflows/lamplighter-image.yml` | Phase 2: on a `lamplighter-v<version>` tag (or by hand with a version), builds ARTEX's image and `Dockerfile.lamplighter` for linux/amd64 in one bake run, pushes `ghcr.io/aes256afro/lamplighter:<version>`, checks that an anonymous pull is refused, prints the digest to pin, and starts the pushed image from BoxPilot's rendered compose file to check it turns healthy and logs its setup token. Never replaces a published version |
 
 ## Settings outside the files
 
@@ -143,6 +149,9 @@ Upstream never edits these, so they never conflict.
 | GitHub, `AES256Afro/Lamplighter` | Actions > General > "Allow GitHub Actions to create and approve pull requests" on (`can_approve_pull_request_reviews: true`, set with `PUT /repos/AES256Afro/Lamplighter/actions/permissions/workflow`); default workflow permissions stay read-only. The weekly workflow needs it to open its pull request with GITHUB_TOKEN | 2026-11-23 |
 | GitHub, `AES256Afro/Lamplighter` | Optional secret `LAMPLIGHTER_UPSTREAM_TOKEN`: a fine-grained token for this repository with Contents and Workflows read/write. The weekly workflow uses it only when GITHUB_TOKEN's push is refused, which happens when the upstream commits change `.github/workflows`. Without it the workflow opens an issue in that case | not set |
 | Git remote `upstream` | `github.com/BaaRai/ARTEX`, pushes disabled. ARTEX's tags are never pushed to `origin` | 2026-11-22 |
+| GitHub, package `ghcr.io/aes256afro/lamplighter` | Private container package, created by the `lamplighter-image` workflow's first push. Images are tagged with Lamplighter's version, never `latest` | 2026-11-23 |
+| Git tag `lamplighter-v0.1.0` | On `c0c2eca`, the source of image 0.1.0. Lamplighter's own tags start with `lamplighter-v`; ARTEX's `v*` pattern would start ARTEX's disabled `release` workflow | 2026-11-23 |
+| Big Box, BoxPilot | The private catalog entry `private-lamplighter` and the registry sign-in to `ghcr.io`; the owner's (Big Box, below). Neither is in a BoxPilot machine snapshot (BoxPilot ADR-019): a rebuilt server needs the manifest added and the sign-in made again, with a new token | not yet |
 
 ## Running it
 
@@ -313,6 +322,144 @@ tokens in 6 calls (121,216 input and 2,311 output, Claude Sonnet 5.5, profile #4
 used 321,531 in 15 calls (318,722 input, 2,809 output). A hosted cap of 1,000,000 would have
 stopped neither. ARTEX's budget at 1,000,000 stopped task 5 because it counts Qwen's calls too;
 the task's Qwen rows total 71 calls and 1,911,964 input tokens.
+
+## Big Box (Phase 2)
+
+On Big Box, Lamplighter is BoxPilot private app `private-lamplighter` (BoxPilot M71, ADR-019,
+released in v1.247.0). The manifest is `boxpilot/lamplighter.yaml`. No ARTEX file changed for it;
+every file is Lamplighter's own (table above).
+
+### What BoxPilot runs
+
+| Part | What |
+| --- | --- |
+| Image | `ghcr.io/aes256afro/lamplighter:0.1.0@sha256:85f153ab780b016793a6e0d342e0fe8e68c83082c8abbd975464a9f526cf8cd0`, a private package: an index of the linux/amd64 image and its build provenance, built by the `lamplighter-image` workflow from tag `lamplighter-v0.1.0` (run 45111204979, 2026-11-23) |
+| Database | PostgreSQL 16.15 (`postgres:16.15-alpine`, pinned by the same digest 11 apps in BoxPilot's catalog use) as the helper container `postgres`. Database and user `artex`, as in ARTEX's compose file; BoxPilot generates the password |
+| Page | Host port 8791, 8787 in the container. Tailnet only by default: bound to 127.0.0.1 and published by Tailscale Serve over HTTPS |
+| Recording proxy | Host port 8792, 8788 in the container. On 127.0.0.1 only, whatever reach is picked, because the proxy takes no credentials. `tailnet: unchanged` keeps Tailscale Serve off it: BoxPilot fronts every loopback TCP port whose tailnet mode is the default `serve` |
+| Folders | `data/` (`/app/data`) and `keys/` (`/app/keys`), and the database's `db/`, in the app's folder on Big Box, `/var/lib/boxpilot-managed/catalog/private-lamplighter/`. BoxPilot's app backups carry all three, with the app's `.env` |
+| Health | The image's HEALTHCHECK, `GET /api/ready`, which answers 200 once the page and PostgreSQL answer. BoxPilot waits up to 300 seconds. `start.sh` keeps the container running while ARTEX restarts, so "running" alone would not show a server that cannot start |
+| Stopping | 40 seconds' grace. ARTEX takes up to 10 seconds to close its page and 15 more to let running tasks stop (`cmd/artex/main.go`); Docker's default is 10 |
+| Settings | Noise profile (Quiet to start; a profile saved under System → Settings wins), model servers on private addresses (`host.docker.internal:11434`, Big Box's Ollama), and the fixed database and key-folder settings |
+| Reaches | `host.docker.internal` is the host gateway, where Big Box's Ollama (11434), SearXNG (8089) and ntfy (8093) publish their ports. Those three default to Home network reach, which BoxPilot publishes on every address. An app switched to Tailnet only listens on 127.0.0.1, which this container cannot reach |
+
+Ports: ARTEX's 8787 is BoxPilot's own port. 8791 and 8792 are used by none of the 176 manifests in
+BoxPilot's catalog at v1.254.0, as host or container ports. The plan's list (section 6) is older:
+8790 (BaselineWatch), 8795 (OpenPlaud), 8796 (Plaud2Claude), 8797 and 8798 (TheySpy) are taken
+now. The check reads the catalog again on every run.
+
+`ARTEX_SECRET_KEY` is not set. ARTEX accepts it only as 32 bytes in standard base64 or hex
+(`db/secrets.go`, `parseSecretKey`), and a secret BoxPilot generates is 24 bytes in base64url,
+which ARTEX would refuse at start. Unset, ARTEX writes `keys/secret.key` on first start, and
+BoxPilot backs it up with the database it unlocks. Restore them together.
+
+**Architecture.** Big Box runs Ubuntu 26.04; its processor architecture is not recorded in this
+repository, BoxPilot's or Porchlight's. BoxPilot's virtualization guide installs
+`qemu-system-x86` and OVMF on Ubuntu 26.04, which points to x86-64 but does not prove it. The image
+is built for linux/amd64 only. On Big Box, `dpkg --print-architecture` prints `amd64` if it fits.
+If it prints `arm64`, the app fails to start with "exec format error", and the image workflow
+needs an arm64 build, which it does not have yet.
+
+### Checks
+
+- `npm --prefix boxpilot ci`, then `BOXPILOT_DIR=<a BoxPilot checkout> npm --prefix boxpilot run check`
+  (default `../BoxPilot` beside this repository). CI runs it in `lamplighter-boxpilot` against
+  BoxPilot v1.254.0, where a missing checkout fails the job. Against this repository it checks the
+  ports and folders against ARTEX's `Dockerfile` (`CMD`, `VOLUME`), that no folder hides
+  `/app/skills`, the HEALTHCHECK, the stop grace against ARTEX's shutdown timeouts, that every
+  setting is one ARTEX's Go code reads, the noise profiles against `egress/egress.go`, the
+  database settings against the helper's, and that the notes quote the words `server/auth.go`
+  prints before the setup token. With BoxPilot's code it saves the manifest the way Apps →
+  Private apps does, lists it through BoxPilot's catalog service, checks its host ports against the
+  catalog, and renders its compose file for both reaches.
+- Each of these was made to fail on purpose on 2026-11-23 and was reported: the proxy left on
+  Tailscale Serve, the proxy on the home network, port 8790 (BaselineWatch's), port 8787, a
+  generated `ARTEX_SECRET_KEY`, a folder over `/app/skills`, an id without `private-`, a
+  misspelled setting, a 20-second stop grace, a field BoxPilot does not know, and a database user
+  that differs from Lamplighter's.
+- Run on this Mac on 2026-11-23: an arm64 image built from this tree, started from the compose file
+  BoxPilot's `renderCompose` makes of the manifest (Tailnet only reach). Healthy 16 seconds after
+  start on an empty database. ARTEX exited twice while PostgreSQL created its database, and
+  `start.sh` restarted it each time; it connected about 3 seconds in. The setup token was on line
+  48 of 55, and BoxPilot's own `redactLine`, which the Logs tab applies, left it intact. A restart
+  printed a new token and was healthy again in 7 seconds, with a clean shutdown logged. The proxy
+  was on 127.0.0.1:8792, `keys/` held `jwt.key` and `secret.key` (both 0600), and
+  `host.docker.internal` resolved inside the container.
+- The image workflow, run 45111204979 on 2026-11-23 for `lamplighter-v0.1.0`: the build job, both
+  images built and pushed, took 11 minutes 36 seconds; an anonymous request for the image got HTTP 401, so the package is private. Its
+  smoke job pulled the pushed image on GitHub's amd64 runner and started it from the compose file
+  BoxPilot's `renderCompose` makes of the manifest: healthy 5 seconds after start, `/api/ready`
+  answered `{"ready":true}`, the page's title is Lamplighter's, the setup token was in the last 200
+  log lines, the startup line read "Lamplighter (ARTEX 0.7.0+lamplighter.0.1.0)", the proxy was on
+  127.0.0.1:8792 only, the container ran x86_64, and `host.docker.internal` resolved to
+  172.17.0.1, the Docker bridge's gateway.
+
+### The owner's steps
+
+Only the owner does these. Nobody else types, stores or asks for the token.
+
+1. **A token that can read packages.** GitHub → Settings → Developer settings → Personal access
+   tokens → Tokens (classic) → Generate new token (classic). Scope `read:packages` only, with an
+   expiry date. Classic, because GitHub's container registry takes only classic tokens ("GitHub
+   Packages only supports authentication using a personal access token (classic)", GitHub's
+   "Working with the Container registry").
+2. **Sign BoxPilot in to the registry.** On Big Box: BoxPilot → Apps → Private apps → Registry
+   sign-in → Sign in to a registry. Registry `ghcr.io`, User name `AES256Afro`, Token: the token
+   from step 1. Sign in, and approve. BoxPilot checks the token with `docker login` before keeping
+   it, keeps it readable by root only, and gives it only to private apps' downloads.
+3. **Add the app.** Same tab → Add or replace: paste `boxpilot/lamplighter.yaml` from `main`, or
+   use "Or choose a file". The preview shows `private-lamplighter`, Lamplighter and the image with
+   its digest. Add, type the id `private-lamplighter`, and approve.
+4. **Install.** Apps → Lamplighter (marked private) → Install. Keep Tailnet only. The image is large:
+   the arm64 build on the Mac is 9.07 GB unpacked; the amd64 download was not measured. The
+   manifest's risk is high, so BoxPilot asks for approval at that tier.
+5. **First sign-in.** Open the page from the app's sheet (`https://<Big Box's tailnet name>:8791`).
+   It asks for the setup token and a password of at least 12 characters. The token is in the app's
+   Logs: the line "Setup token for the /setup page". If it has scrolled out of the last 200 lines,
+   restart the app: each start prints a new token until a password is set.
+6. **Settings in Lamplighter.** Big Box has its own database, so nothing set on the Mac carries over.
+   1. System → Settings: turn on **Traffic capture** and **Automatic agent traffic binding**.
+      Without them no finding carries captured traffic.
+   2. **Ollama's context.** BoxPilot's Ollama app sets no context length, so Ollama uses its
+      default, which its documentation gives as 4k tokens on a machine with less than 24 GiB of
+      video memory; Big Box has no video card yet. ARTEX needs at least 32K, and the OpenAI-format
+      API that Lamplighter's `ollama` profiles use cannot ask Ollama for more. Pull the models in
+      BoxPilot → Ollama → Models (on the Mac the local tiers are Qwen3.5 9B and 4B uncensored;
+      Porchlight already uses `hf.co/hauhaucs/qwen3.5-9b-uncensored-hauhaucs-aggressive:Q4_K_M`),
+      then make a variant of each with a 32K context. In a shell on Big Box, for the 9B model:
+      `sudo docker exec bp-ollama sh -c 'printf "FROM hf.co/hauhaucs/qwen3.5-9b-uncensored-hauhaucs-aggressive:Q4_K_M\nPARAMETER num_ctx 32768\n" > /tmp/Modelfile && ollama create qwen3.5-9b-uncensored-32k -f /tmp/Modelfile'`,
+      and the same for the 4B model under its own name. A variant is kept in Ollama's models
+      folder, so BoxPilot's updates of the Ollama app keep it; an edit to the Ollama app's compose
+      file would not survive its next update. Not yet tried on Big Box: `sudo docker exec bp-ollama
+      ollama ps` shows the context and memory a loaded model runs with.
+   3. System → LLM: a profile for the frontier model (Anthropic, `claude-sonnet-5-5`, as on the
+      Mac), with the API key typed there by the owner.
+   4. System → Model tiers → Find models. It asks `host.docker.internal:11434` and lists Big Box's
+      Ollama models. Make profiles for the 32K variants and set each profile's context
+      (`context_window_k`) to 32: Find models cannot read Ollama's context and leaves ARTEX's
+      default of 200K. Then the tiers: frontier Claude, strong Qwen 9B, fast Qwen 4B. Hosted
+      tokens per task: 1,000,000, as on the Mac.
+   5. **SearXNG as a search tool.** On Big Box, in SearXNG's Configuration folder
+      (`/var/lib/boxpilot-managed/catalog/searxng/config/settings.yml`), add `json` under
+      `search:` → `formats:` (keep `html`), and restart SearXNG; until then it refuses
+      `format=json`. In Lamplighter: System → Tools → Create custom tool. Key
+      `web_search`; kind "http (API request)"; Method GET; URL
+      `http://host.docker.internal:8089/search?format=json&q={query}`; Parameter JSON Schema
+      `{"type":"object","properties":{"query":{"type":"string","description":"Search terms, URL-encoded: spaces as +, other reserved characters as %XX"}},"required":["query"]}`;
+      a description such as "Searches the web through Big Box's SearXNG and returns JSON results".
+      Lamplighter puts `{query}` into the URL as written, without encoding it, hence the
+      description. Bind agents (worker, planner), then Test run. A task that runs with the target
+      gate on treats `host.docker.internal:8089` like any address outside its scope and asks for
+      approval.
+   6. **ntfy for alerts.** System → Notifications → Add notification channel: Generic Webhook,
+      Target URL `http://host.docker.internal:8093/` (ntfy's root, which takes JSON), HTTP method
+      POST, Body template
+      `{"topic": "lamplighter", "title": "Lamplighter", "message": {{json .Title}}}`.
+      Lamplighter's webhook sends only JSON, and ntfy reads JSON only at its root, with the topic
+      inside. `.Title` is "[🟠 High] <finding>" (the severity's label), or "Vulnerability digest ·
+      N total" for a digest.
+      Send test message, and subscribe to the topic `lamplighter` in the ntfy app.
+7. **Done when** (plan, section 6): a task on Big Box runs with its workers on Big Box's models.
 
 ## Porchlight scope import (Phase 3)
 
