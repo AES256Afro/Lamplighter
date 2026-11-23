@@ -306,13 +306,13 @@ func (s *Server) lamplighterPorchlightImport(w http.ResponseWriter, r *http.Requ
 	for _, d := range domains {
 		if age := porchlightAgeOf(d.VerifiedAt, now); age.Stale {
 			stale = append(stale, map[string]any{
-				"domain": d.Name, "verified_at": d.VerifiedAt.Format(time.RFC3339), "days_since_verified": age.DaysSinceVerified,
+				"domain": d.Name, "verified_at": d.VerifiedAt.Format(time.RFC3339Nano), "days_since_verified": age.DaysSinceVerified,
 			})
 		}
 	}
 	writeJSON(w, 200, map[string]any{
 		"result":      res,
-		"exported_at": exportedAt.Format(time.RFC3339),
+		"exported_at": exportedAt.Format(time.RFC3339Nano),
 		"stale":       stale,
 	})
 }

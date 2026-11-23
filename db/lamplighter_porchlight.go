@@ -134,8 +134,8 @@ RETURNING id, name, (xmax = 0)`, name, companyNKey(name)).Scan(&res.CompanyID, &
 	res.ScopeAdded, res.ScopeExisting = added, skipped
 
 	scoped := &AssetStore{db: s.db, company: s, tx: tx}
-	exported := in.ExportedAt.UTC().Format(time.RFC3339)
-	imported := importedAt.UTC().Format(time.RFC3339)
+	exported := in.ExportedAt.UTC().Format(time.RFC3339Nano)
+	imported := importedAt.UTC().Format(time.RFC3339Nano)
 	for _, d := range in.Domains {
 		res.Domains++
 		id, err := scoped.UpsertRootDomain(UpsertRootDomainReq{Domain: d.Name})
@@ -146,7 +146,7 @@ RETURNING id, name, (xmax = 0)`, name, companyNKey(name)).Scan(&res.CompanyID, &
 		mark := map[string]any{
 			"source":      PorchlightReason,
 			"domain":      d.Name,
-			"verified_at": d.VerifiedAt.UTC().Format(time.RFC3339),
+			"verified_at": d.VerifiedAt.UTC().Format(time.RFC3339Nano),
 			"hosts":       len(d.Hosts),
 			"exported_at": exported,
 			"imported_at": imported,
@@ -166,7 +166,7 @@ RETURNING id, name, (xmax = 0)`, name, companyNKey(name)).Scan(&res.CompanyID, &
 			res.Subdomains++
 			var checked any
 			if h.CheckedAt != nil {
-				checked = h.CheckedAt.UTC().Format(time.RFC3339)
+				checked = h.CheckedAt.UTC().Format(time.RFC3339Nano)
 			}
 			mark := map[string]any{
 				"source":      PorchlightReason,

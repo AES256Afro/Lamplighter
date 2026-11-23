@@ -65,16 +65,16 @@ func TestParsePorchlightScopeAccepts(t *testing.T) {
 		t.Fatalf("domains = %+v", domains)
 	}
 	d := domains[0]
-	if d.VerifiedAt.Format(time.RFC3339) != "2026-11-20T10:00:00Z" || len(d.Hosts) != 2 {
+	if d.VerifiedAt.Format(time.RFC3339Nano) != "2026-11-20T10:00:00Z" || len(d.Hosts) != 2 {
 		t.Fatalf("domain 1 = %+v", d)
 	}
-	if d.Hosts[0].CheckedAt == nil || d.Hosts[0].CheckedAt.Format(time.RFC3339) != "2026-11-22T00:00:00Z" {
+	if d.Hosts[0].CheckedAt == nil || d.Hosts[0].CheckedAt.Format(time.RFC3339Nano) != "2026-11-22T00:00:00Z" {
 		t.Errorf("host 1 checkedAt = %v", d.Hosts[0].CheckedAt)
 	}
 	if d.Hosts[1].CheckedAt != nil {
 		t.Errorf("host 2 checkedAt = %v, want null", d.Hosts[1].CheckedAt)
 	}
-	if domains[1].VerifiedAt.Format(time.RFC3339) != "2026-09-01T00:00:00Z" || len(domains[1].Hosts) != 0 {
+	if domains[1].VerifiedAt.Format(time.RFC3339Nano) != "2026-09-01T00:00:00Z" || len(domains[1].Hosts) != 0 {
 		t.Errorf("domain 2 = %+v", domains[1])
 	}
 	// Exactly 1 MiB is accepted: the sample padded with trailing whitespace.
@@ -201,7 +201,7 @@ func TestPorchlightAge(t *testing.T) {
 func porchlightFileFor(exportedAt time.Time, domains ...map[string]any) string {
 	blob, _ := json.Marshal(map[string]any{
 		"format": "porchlight-scope", "version": 1,
-		"exportedAt": exportedAt.UTC().Format(time.RFC3339), "domains": domains,
+		"exportedAt": exportedAt.UTC().Format(time.RFC3339Nano), "domains": domains,
 	})
 	return string(blob)
 }
@@ -211,7 +211,7 @@ func porchlightDomainFor(name string, verifiedAt time.Time, hosts ...string) map
 	for _, h := range hosts {
 		hs = append(hs, map[string]any{"name": h, "checkedAt": nil})
 	}
-	return map[string]any{"name": name, "verifiedAt": verifiedAt.UTC().Format(time.RFC3339), "hosts": hs}
+	return map[string]any{"name": name, "verifiedAt": verifiedAt.UTC().Format(time.RFC3339Nano), "hosts": hs}
 }
 
 // PG: an import makes the company, its scope rules and its assets (names only),
@@ -362,8 +362,8 @@ FROM assets WHERE type=$1 AND domain=$2`, typ, name).Scan(&r.typ, &cidRow, &r.so
 			t.Errorf("%s %s = %+v", a.typ, a.name, r)
 		}
 	}
-	if r := read("root_domain", apex); r.verified != now.Format(time.RFC3339) {
-		t.Errorf("verified_at = %q, want %q", r.verified, now.Format(time.RFC3339))
+	if r := read("root_domain", apex); r.verified != now.Format(time.RFC3339Nano) {
+		t.Errorf("verified_at = %q, want %q", r.verified, now.Format(time.RFC3339Nano))
 	}
 	if r := read("subdomain", "held."+apex); r.company != fmt.Sprint(otherID) || r.source != "porchlight" {
 		t.Errorf("held host = %+v, want it kept by company %d", r, otherID)
@@ -410,8 +410,8 @@ FROM assets WHERE type=$1 AND domain=$2`, typ, name).Scan(&r.typ, &cidRow, &r.so
 	if res["company_created"] != false || res["scope_added"].(float64) != 0 || res["scope_existing"].(float64) != 1 || res["subdomains"].(float64) != 2 {
 		t.Fatalf("import 2 result: %v", res)
 	}
-	if r := read("root_domain", apex); r.verified != later.Format(time.RFC3339) {
-		t.Errorf("verified_at after import 2 = %q, want %q", r.verified, later.Format(time.RFC3339))
+	if r := read("root_domain", apex); r.verified != later.Format(time.RFC3339Nano) {
+		t.Errorf("verified_at after import 2 = %q, want %q", r.verified, later.Format(time.RFC3339Nano))
 	}
 	read("subdomain", "api."+apex) // still there
 	read("subdomain", "new."+apex)
@@ -436,7 +436,7 @@ FROM assets WHERE type=$1 AND domain=$2`, typ, name).Scan(&r.typ, &cidRow, &r.so
 		switch d["domain"] {
 		case apex:
 			found++
-			if d["verified_at"] != later.Format(time.RFC3339) || d["stale"] != false || d["hosts"].(float64) != 2 || d["company_name"] != company {
+			if d["verified_at"] != later.Format(time.RFC3339Nano) || d["stale"] != false || d["hosts"].(float64) != 2 || d["company_name"] != company {
 				t.Errorf("listed %s = %v", apex, d)
 			}
 		case zone:
