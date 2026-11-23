@@ -93,8 +93,14 @@ Runs of this version of the workflow, started by hand from the branch of PR #5 b
 | [45110910403](https://github.com/AES256Afro/Lamplighter/actions/runs/45110910403) | `lamplighter/hosted-token-cap` | 25 upstream commits to merge, but the day's branch name was taken by `lamplighter/upstream-2026-11-23`, the branch PR #3 was merged from, so it did nothing. A run from another base now names its own branch |
 | [45111081342](https://github.com/AES256Afro/Lamplighter/actions/runs/45111081342) | `lamplighter/hosted-token-cap` (a branch from before the first upstream merge) | Merged ARTEX `38c7477` (25 commits), hit the five conflicts the first merge had (`logo.png`, `icon.png`, the login, setup and sidebar pages), opened issue #6 naming them, and pushed no branch. Issue #6 was closed as a proof run |
 
-Not run yet: the clean-merge path (push, pull request, CI dispatched on the branch and its checks
-on the pull request), because ARTEX had nothing new. It needs PR #5 in `main` (the merge branch's
+A dispatched check does land on a pull request: `lamplighter-boxpilot.yml` started by
+`workflow_dispatch` on PR #5's branch (run
+[45212209123](https://github.com/AES256Afro/Lamplighter/actions/runs/45212209123), 2026-11-23) made a
+check suite on the branch's head commit that GitHub links to PR #5 (`pull_requests: [5]`), as it does
+the suite of the `pull_request` run.
+
+Not run yet: the clean-merge path as a whole (push, pull request, both checks dispatched), because
+ARTEX had nothing new. It needs PR #5 in `main` (the merge branch's
 `ci.yml` must have `workflow_dispatch`) and a new upstream commit. `lamplighter/upstream-2026-11-23`
 still exists and is merged, so a run on `main` on 2026-11-23 stops at "exists already"; later
 Mondays' names are free.
