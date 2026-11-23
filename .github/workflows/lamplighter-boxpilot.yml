@@ -1,0 +1,44 @@
+name: lamplighter-boxpilot
+
+# Lamplighter: checks boxpilot/lamplighter.yaml, the BoxPilot private app that runs Lamplighter on
+# Big Box (docs/LAMPLIGHTER.md, "Big Box"), with BoxPilot's own catalog code: it is saved the way
+# Apps → Private apps saves a manifest, listed by BoxPilot's catalog service, its host ports checked
+# against every manifest in BoxPilot's catalog, and its compose file rendered (boxpilot/check-manifest.mjs).
+#
+# BoxPilot is public. Its code runs here, so it is pinned to a release's commit, not its default
+# branch; move the pin to the release Big Box runs when BoxPilot's schema changes.
+# BOXPILOT_REQUIRED=1 makes a missing checkout fail the job instead of skipping the check.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          repository: AES256Afro/BoxPilot
+          ref: 67b81f67391e757c3acba8032b04eb77a185e317 # v1.254.0
+          path: boxpilot/.boxpilot
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          # BoxPilot asks for Node 24 or later.
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: boxpilot/package-lock.json
+      - run: npm ci --prefix boxpilot
+      - run: npm --prefix boxpilot run check
+        env:
+          BOXPILOT_DIR: boxpilot/.boxpilot
+          BOXPILOT_REQUIRED: "1"

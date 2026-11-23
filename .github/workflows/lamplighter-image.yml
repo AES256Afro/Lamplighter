@@ -1,0 +1,298 @@
+name: lamplighter-image
+
+# Lamplighter: builds the image BoxPilot runs on Big Box (boxpilot/lamplighter.yaml; docs/LAMPLIGHTER.md,
+# "Big Box") and pushes it to ghcr.io/aes256afro/lamplighter, a private package. ARTEX's image is
+# built from ./Dockerfile and Lamplighter's from Dockerfile.lamplighter on top of it, in one buildx
+# bake run, as docker-compose.lamplighter.yml does on a computer. Only Lamplighter's image is pushed.
+#
+# Starts on a tag lamplighter-v<version> (lamplighter-v0.1.0 publishes :0.1.0), or by hand with a
+# version. Never ARTEX's v* tags: they start ARTEX's release workflow, which stays disabled. A
+# version already in the registry is never replaced.
+#
+# linux/amd64 only. Big Box's architecture is not recorded anywhere, so amd64 is an assumption,
+# written down in docs/LAMPLIGHTER.md with the command that settles it.
+#
+# The build job prints the digest to pin in boxpilot/lamplighter.yaml. The smoke job then starts the
+# pushed image the way BoxPilot would, from the compose file BoxPilot's own renderCompose makes of
+# the manifest, and checks that it turns healthy and prints its setup token in the last 200 lines
+# of its log, which is what BoxPilot's Logs tab shows.
+
+on:
+  push:
+    tags: ["lamplighter-v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish, such as 0.1.1. Leave empty when running on a lamplighter-v tag."
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lamplighter-image-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/aes256afro/lamplighter
+  PLATFORM: linux/amd64
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      artex_version: ${{ steps.version.outputs.artex_version }}
+      reference: ${{ steps.push.outputs.reference }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF" in
+            refs/tags/lamplighter-v*) version="${GITHUB_REF_NAME#lamplighter-v}" ;;
+            *) version="${INPUT_VERSION:-}" ;;
+          esac
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The version must look like 0.1.0, from a lamplighter-v0.1.0 tag or the version input; got '${version}'."
+            exit 1
+          fi
+          # ARTEX's version in the binary (its startup line and opt-in update check): the newest
+          # release in ARTEX's CHANGELOG.md, then Lamplighter's. The tree also has ARTEX's commits
+          # after that release.
+          artex="$(sed -n '/^## \[[0-9]/{s/^## \[\([0-9][0-9.]*\)\].*/\1/p;q;}' CHANGELOG.md)"
+          if [ -z "$artex" ]; then
+            echo "::error::CHANGELOG.md names no released ARTEX version."
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "artex_version=${artex}+lamplighter.${version}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Lamplighter $version, ARTEX version string ${artex}+lamplighter.${version}"
+
+      - name: Log in to GitHub's container registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Refuse to replace a published version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "::error::$IMAGE:$VERSION is already published, and a version is never replaced. Tag a new one."
+            exit 1
+          fi
+
+      # ARTEX's image is about 8 GB and Lamplighter's about 9; the build needs more disk than the
+      # runner leaves free. These are preinstalled toolchains the build does not use.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Builder
+        run: |
+          docker buildx create --name lamplighter --driver docker-container --use
+          docker buildx inspect --bootstrap
+
+      - name: Build and push
+        id: push
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ARTEX_VERSION: ${{ steps.version.outputs.artex_version }}
+          REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/lamplighter.hcl" <<'HCL'
+          variable "IMAGE" {}
+          variable "PLATFORM" {}
+          variable "VERSION" {}
+          variable "ARTEX_VERSION" {}
+          variable "REVISION" {}
+
+          target "artex" {
+            context    = "."
+            dockerfile = "Dockerfile"
+            platforms  = [PLATFORM]
+            args       = { ARTEX_VERSION = ARTEX_VERSION }
+          }
+
+          target "lamplighter" {
+            context    = "."
+            dockerfile = "Dockerfile.lamplighter"
+            platforms  = [PLATFORM]
+            contexts   = { artex-image = "target:artex" }
+            args       = { ARTEX_IMAGE = "artex-image" }
+            tags       = ["${IMAGE}:${VERSION}"]
+            labels = {
+              "org.opencontainers.image.title"       = "Lamplighter"
+              "org.opencontainers.image.description" = "Lamplighter, built on ARTEX (github.com/BaaRai/ARTEX), AGPL-3.0"
+              "org.opencontainers.image.source"      = "https://github.com/AES256Afro/Lamplighter"
+              "org.opencontainers.image.version"     = VERSION
+              "org.opencontainers.image.revision"    = REVISION
+              "org.opencontainers.image.licenses"    = "AGPL-3.0"
+            }
+            attest = ["type=provenance,mode=min"]
+            output = ["type=registry"]
+          }
+          HCL
+          docker buildx bake --file "$RUNNER_TEMP/lamplighter.hcl" --metadata-file "$RUNNER_TEMP/metadata.json" --progress plain lamplighter
+          digest="$(jq -r '.lamplighter["containerimage.digest"]' "$RUNNER_TEMP/metadata.json")"
+          if ! [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::buildx reported no digest: $digest"
+            exit 1
+          fi
+          echo "reference=$IMAGE:$VERSION@$digest" >> "$GITHUB_OUTPUT"
+          df -h /
+
+      - name: Check the pushed image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          REFERENCE: ${{ steps.push.outputs.reference }}
+        run: |
+          set -euo pipefail
+          # The tag points at the digest buildx reported, and the index holds a linux/amd64 image.
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+          raw="$(docker buildx imagetools inspect --raw "$REFERENCE")"
+          if ! jq -e --arg os "${PLATFORM%/*}" --arg arch "${PLATFORM#*/}" '.manifests[] | select(.platform.os == $os and .platform.architecture == $arch)' <<< "$raw" >/dev/null; then
+            echo "::error::$REFERENCE holds no $PLATFORM image."
+            exit 1
+          fi
+          tagged="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
+          if [ "$IMAGE:$VERSION@$tagged" != "$REFERENCE" ]; then
+            echo "::error::$IMAGE:$VERSION points at $tagged, not at the digest buildx reported."
+            exit 1
+          fi
+          # Private: without signing in, the registry must not hand the image out. A public
+          # package gives an anonymous token that reads the manifest (200).
+          body="$(mktemp)"
+          code="$(curl -sS -o "$body" -w '%{http_code}' "https://ghcr.io/token?service=ghcr.io&scope=repository:aes256afro/lamplighter:pull" || echo 000)"
+          if [ "$code" = 000 ]; then
+            echo "::error::Could not ask ghcr.io for an anonymous token."
+            exit 1
+          fi
+          if [ "$code" = 200 ] && token="$(jq -r '.token // empty' "$body")" && [ -n "$token" ]; then
+            code="$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.index.v1+json' "https://ghcr.io/v2/aes256afro/lamplighter/manifests/$VERSION" || echo 000)"
+            if [ "$code" = 200 ]; then
+              echo "::error::$IMAGE:$VERSION can be pulled without signing in. Set the package to private on GitHub (Packages → lamplighter → Package settings)."
+              exit 1
+            fi
+            if [ "$code" = 000 ]; then
+              echo "::error::Could not ask ghcr.io for the manifest anonymously."
+              exit 1
+            fi
+          fi
+          echo "Anonymous pull refused (HTTP $code): the package is private."
+
+      - name: Digest to pin
+        env:
+          REFERENCE: ${{ steps.push.outputs.reference }}
+        run: |
+          echo "::notice title=Pin in boxpilot/lamplighter.yaml::$REFERENCE"
+          {
+            echo "Pin this as image.reference in boxpilot/lamplighter.yaml:"
+            echo
+            echo "\`$REFERENCE\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    env:
+      REFERENCE: ${{ needs.build.outputs.reference }}
+      ARTEX_VERSION: ${{ needs.build.outputs.artex_version }}
+      APP: ${{ github.workspace }}/../lamplighter-app
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # The same BoxPilot release the manifest check pins (lamplighter-boxpilot.yml).
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          repository: AES256Afro/BoxPilot
+          ref: 67b81f67391e757c3acba8032b04eb77a185e317 # v1.254.0
+          path: boxpilot/.boxpilot
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: boxpilot/package-lock.json
+      - run: npm ci --prefix boxpilot
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Log in to GitHub's container registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Start it as BoxPilot would
+        env:
+          BOXPILOT_DIR: boxpilot/.boxpilot
+        run: |
+          set -euo pipefail
+          node boxpilot/render-compose.mjs --out "$APP" --image "$REFERENCE"
+          cat "$APP/compose.yaml"
+          docker compose -f "$APP/compose.yaml" pull --quiet
+          docker compose -f "$APP/compose.yaml" up -d
+
+      - name: Healthy within the manifest's timeout
+        run: |
+          set -euo pipefail
+          limit="$(sed -n 's/^  timeoutSeconds: \([0-9]*\)$/\1/p' boxpilot/lamplighter.yaml)"
+          start=$(date +%s)
+          status=starting
+          while [ $(( $(date +%s) - start )) -lt "${limit:-180}" ]; do
+            status="$(docker inspect -f '{{.State.Health.Status}}' bp-private-lamplighter)"
+            [ "$status" = healthy ] && break
+            sleep 5
+          done
+          echo "health: $status after $(( $(date +%s) - start ))s (limit ${limit}s)"
+          [ "$status" = healthy ]
+
+      - name: The page, the log and the ports
+        run: |
+          set -euo pipefail
+          curl -fsS http://127.0.0.1:8791/api/ready
+          echo
+          page="$(curl -fsS http://127.0.0.1:8791/)"
+          grep -q '<title>Lamplighter' <<< "$page"
+          # The last 200 lines, stdout and stderr together: what BoxPilot's Logs tab shows.
+          log="$(docker logs --tail 200 bp-private-lamplighter 2>&1)"
+          grep -q 'Setup token for the /setup page: [0-9a-f]\{32\}$' <<< "$log"
+          grep -qF "Lamplighter (ARTEX $ARTEX_VERSION) backend listening" <<< "$log"
+          test "$(docker port bp-private-lamplighter 8788/tcp)" = "127.0.0.1:8792"
+          test "$(docker port bp-private-lamplighter 8787/tcp)" = "127.0.0.1:8791"
+          docker exec bp-private-lamplighter getent hosts host.docker.internal
+          test "$(docker exec bp-private-lamplighter uname -m)" = x86_64
+          echo "Ready, the page is Lamplighter's, the setup token is in the last 200 log lines, the proxy is on 127.0.0.1 only."
+
+      - name: Log, on failure
+        if: failure()
+        run: |
+          docker compose -f "$APP/compose.yaml" logs --no-color --tail 200 | sed -E 's/(setup page: )[0-9a-f]{32}/\1<hidden>/'
+
+      - name: Stop
+        if: always()
+        run: docker compose -f "$APP/compose.yaml" down -v || true
