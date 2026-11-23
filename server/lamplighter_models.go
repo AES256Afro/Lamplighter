@@ -169,9 +169,105 @@ func nonNilStrings(v []string) []string {
 }
 
 // foundModel is one model a server lists, with the profile already made for it.
+// The context fields come from LM Studio's /api/v0/models and stay empty for
+// servers that do not answer it.
 type foundModel struct {
 	ID        string `json:"id"`
 	ProfileID *int64 `json:"profile_id"`
+	// State is LM Studio's "loaded" or "not-loaded".
+	State string `json:"state,omitempty"`
+	// LoadedContext is the context length, in tokens, the model is loaded with;
+	// MaxContext the most it supports.
+	LoadedContext int `json:"loaded_context,omitempty"`
+	MaxContext    int `json:"max_context,omitempty"`
+	// ContextK is the context_window_k a profile for this model should have:
+	// LoadedContext in K tokens. 0 when not known.
+	ContextK int `json:"context_window_k,omitempty"`
+	// ProfileContextK is the existing profile's context_window_k (0 means ARTEX's
+	// 200K default).
+	ProfileContextK *int `json:"profile_context_window_k,omitempty"`
+	// Note says what is wrong with the context, if anything.
+	Note string `json:"note,omitempty"`
+}
+
+// lmStudioModel is what LM Studio's /api/v0/models says about one model.
+type lmStudioModel struct {
+	State         string `json:"state"`
+	LoadedContext int    `json:"loaded_context_length"`
+	MaxContext    int    `json:"max_context_length"`
+}
+
+// lmStudioModels asks an address for LM Studio's own model list, which gives
+// the context each loaded model was loaded with. It returns nil when the server
+// is not LM Studio or does not answer; Find models then works without it.
+func lmStudioModels(ctx context.Context, client *http.Client, address string) map[string]lmStudioModel {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address+"/api/v0/models", nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	var body struct {
+		Data []struct {
+			ID string `json:"id"`
+			lmStudioModel
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&body); err != nil {
+		return nil
+	}
+	out := make(map[string]lmStudioModel, len(body.Data))
+	for _, m := range body.Data {
+		if m.ID != "" {
+			out[m.ID] = m.lmStudioModel
+		}
+	}
+	return out
+}
+
+// minProfileContextK and maxProfileContextK are ARTEX's bounds on a profile's
+// context window (agent.minWindowK, agent.maxWindowK). Below the floor, a model
+// overflows before ARTEX compacts.
+const (
+	minProfileContextK = 32
+	maxProfileContextK = 1000
+)
+
+// contextFor fills fm's context fields from LM Studio's answer for the model
+// and compares them with the existing profile, if any.
+func contextFor(fm *foundModel, info lmStudioModel, known bool, profile *db.LLMProfile) {
+	if profile != nil {
+		k := profile.ContextWindowK
+		fm.ProfileContextK = &k
+	}
+	if !known {
+		return
+	}
+	fm.State, fm.LoadedContext, fm.MaxContext = info.State, info.LoadedContext, info.MaxContext
+	if info.LoadedContext <= 0 {
+		fm.Note = "not loaded: LM Studio would load it with its default context; load it first with a context length, for example lms load " + fm.ID + " -c 65536"
+		return
+	}
+	fm.ContextK = info.LoadedContext / 1024
+	switch {
+	case fm.ContextK < minProfileContextK:
+		fm.Note = fmt.Sprintf("loaded with %d tokens; ARTEX compacts at no less than %dK, so reload it with at least %d", info.LoadedContext, minProfileContextK, minProfileContextK*1024)
+	case profile != nil && profile.ContextWindowK != fm.ContextK:
+		fm.Note = fmt.Sprintf("profile #%d says %s, but the model is loaded with %dK", profile.ID, contextKLabel(profile.ContextWindowK), fm.ContextK)
+	}
+}
+
+func contextKLabel(k int) string {
+	if k <= 0 {
+		return "0 (ARTEX's 200K default)"
+	}
+	return fmt.Sprintf("%dK", k)
 }
 
 // modelSourceResult is what one address answered.
@@ -348,6 +444,10 @@ func (s *Server) lamplighterFindModels(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		api, ids, lerr := listServerModels(r.Context(), client, c.address)
+		var loaded map[string]lmStudioModel
+		if lerr == nil {
+			loaded = lmStudioModels(r.Context(), client, c.address)
+		}
 		client.CloseIdleConnections()
 		if lerr != nil {
 			res.Error = lerr.Error()
@@ -357,13 +457,17 @@ func (s *Server) lamplighterFindModels(w http.ResponseWriter, r *http.Request) {
 		res.OK, res.API = true, api
 		for _, id := range ids {
 			fm := foundModel{ID: id}
+			var existing *db.LLMProfile
 			for _, p := range profiles {
 				if sameModelProfile(p, c.address, id) {
 					pid := p.ID
 					fm.ProfileID = &pid
+					existing = p
 					break
 				}
 			}
+			info, known := loaded[id]
+			contextFor(&fm, info, known, existing)
 			res.Models = append(res.Models, fm)
 		}
 		results = append(results, res)
@@ -408,6 +512,28 @@ func (s *Server) lamplighterCreateFoundProfiles(w http.ResponseWriter, r *http.R
 		Model     string `json:"model"`
 		ProfileID int64  `json:"profile_id"`
 		Existing  bool   `json:"existing"`
+		// ContextK is the context_window_k the new profile got from the context
+		// LM Studio loaded the model with; 0 when that is not known.
+		ContextK int    `json:"context_window_k"`
+		Note     string `json:"note,omitempty"`
+	}
+	fixed := map[string]bool{}
+	for _, a := range lamplighterFixedModelAddresses {
+		fixed[a] = true
+	}
+	// LM Studio's model details, fetched once per address.
+	details := map[string]map[string]lmStudioModel{}
+	loadedAt := func(address string) map[string]lmStudioModel {
+		if d, ok := details[address]; ok {
+			return d
+		}
+		var d map[string]lmStudioModel
+		if client, err := s.lamplighterModelClient(r.Context(), address, fixed[address]); err == nil {
+			d = lmStudioModels(r.Context(), client, address)
+			client.CloseIdleConnections()
+		}
+		details[address] = d
+		return d
 	}
 	var out []created
 	for _, it := range req.Items {
@@ -429,16 +555,24 @@ func (s *Server) lamplighterCreateFoundProfiles(w http.ResponseWriter, r *http.R
 			}
 		}
 		if existing != nil {
-			out = append(out, created{address, model, existing.ID, true})
+			out = append(out, created{Address: address, Model: model, ProfileID: existing.ID, Existing: true, ContextK: existing.ContextWindowK})
 			continue
+		}
+		var fm foundModel
+		fm.ID = model
+		info, known := loadedAt(address)[model]
+		contextFor(&fm, info, known, nil)
+		if fm.ContextK > maxProfileContextK {
+			fm.ContextK = maxProfileContextK
 		}
 		u, _ := url.Parse(address)
 		p := &db.LLMProfile{
-			Name:      fmt.Sprintf("%s @ %s", model, u.Host),
-			Format:    "ollama", // ARTEX's keyless local-server format; OpenAI protocol on the wire
-			BaseURL:   profileBaseURL(address),
-			Model:     model,
-			Streaming: true,
+			Name:           fmt.Sprintf("%s @ %s", model, u.Host),
+			Format:         "ollama", // ARTEX's keyless local-server format; OpenAI protocol on the wire
+			BaseURL:        profileBaseURL(address),
+			Model:          model,
+			Streaming:      true,
+			ContextWindowK: fm.ContextK, // 0 (ARTEX's 200K default) when LM Studio did not say
 		}
 		id, err := pg.SaveProfile(p)
 		if err != nil {
@@ -447,7 +581,11 @@ func (s *Server) lamplighterCreateFoundProfiles(w http.ResponseWriter, r *http.R
 		}
 		p.ID = id
 		profiles = append(profiles, p)
-		out = append(out, created{address, model, id, false})
+		note := fm.Note
+		if !known {
+			note = "the server did not report the model's context; the profile keeps ARTEX's 200K default, so set its context window to the length the model is loaded with"
+		}
+		out = append(out, created{Address: address, Model: model, ProfileID: id, ContextK: fm.ContextK, Note: note})
 	}
 	if len(out) > 0 {
 		s.invalidateProfileAgents()

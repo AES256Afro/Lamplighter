@@ -147,8 +147,12 @@ reasoning; the test then passes (47-92 ms). The 9B build streams no reasoning an
 The LLM page's effort list has no `none`, so editing profile #5 there clears it: set it again
 through `POST /api/llm/profiles` with `"reasoning_effort": "none"`.
 
-Find models leaves `context_window_k` at 0 (ARTEX's 200K default) on the profiles it creates; set
-it to the context the model is loaded with.
+Find models reads LM Studio's `/api/v0/models` for the context each model is loaded with, shows it,
+and gives a profile it creates that `context_window_k` (loaded tokens / 1024). It flags a model that
+is not loaded (LM Studio would load it with its default context), one loaded with less than ARTEX's
+32K floor, and an existing profile whose `context_window_k` differs from the loaded context. A
+server that does not answer `/api/v0/models` (Ollama, vLLM) leaves the profile at ARTEX's 200K
+default, and the page says so.
 
 Saving binds:
 
@@ -192,7 +196,8 @@ none unbinds its agents. Side questions choose a profile per question and have n
   (`127.0.0.1` and `host.docker.internal`, ports 1234 and 11434) and at addresses the owner adds
   (at most 32). The fixed ones are dialled as code-owned exact `host:port`, as ARTEX does for its
   default Ollama address; added ones pass ARTEX's model URL guard, so a private one must also be in
-  `ARTEX_LLM_PRIVATE_ENDPOINTS`. Profiles it creates use the keyless `ollama` format.
+  `ARTEX_LLM_PRIVATE_ENDPOINTS`. Profiles it creates use the keyless `ollama` format and, for LM
+  Studio, the context the model is loaded with.
 
 Cost notes, measured 2026-11-22 with the planner on Claude Sonnet 5.5 and workers on Qwen 3.5 9B:
 

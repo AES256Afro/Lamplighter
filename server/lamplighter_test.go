@@ -287,3 +287,63 @@ func TestWriteLamplighterTiers(t *testing.T) {
 		t.Fatalf("tiers round-trip: got %s, want %s", a, b)
 	}
 }
+
+func TestLMStudioModels(t *testing.T) {
+	lmstudio := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v0/models" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[
+			{"id":"qwen3.5-9b","state":"loaded","loaded_context_length":65536,"max_context_length":262144},
+			{"id":"gemma-4-e4b","state":"not-loaded","max_context_length":131072}]}`))
+	}))
+	defer lmstudio.Close()
+	got := lmStudioModels(context.Background(), lmstudio.Client(), lmstudio.URL)
+	if m := got["qwen3.5-9b"]; m.State != "loaded" || m.LoadedContext != 65536 || m.MaxContext != 262144 {
+		t.Fatalf("loaded model: %+v", m)
+	}
+	if m := got["gemma-4-e4b"]; m.State != "not-loaded" || m.LoadedContext != 0 {
+		t.Fatalf("not-loaded model: %+v", m)
+	}
+
+	ollama := httptest.NewServer(http.NotFoundHandler())
+	defer ollama.Close()
+	if got := lmStudioModels(context.Background(), ollama.Client(), ollama.URL); got != nil {
+		t.Fatalf("a server without /api/v0/models gave %v, want nil", got)
+	}
+}
+
+func TestContextFor(t *testing.T) {
+	loaded64 := lmStudioModel{State: "loaded", LoadedContext: 65536, MaxContext: 262144}
+	profile := func(k int) *db.LLMProfile { return &db.LLMProfile{ID: 7, ContextWindowK: k} }
+	cases := []struct {
+		name     string
+		info     lmStudioModel
+		known    bool
+		profile  *db.LLMProfile
+		wantK    int
+		wantNote string
+	}{
+		{"loaded, no profile", loaded64, true, nil, 64, ""},
+		{"loaded, profile matches", loaded64, true, profile(64), 64, ""},
+		{"loaded, profile on the 200K default", loaded64, true, profile(0), 64, "profile #7 says 0 (ARTEX's 200K default), but the model is loaded with 64K"},
+		{"loaded, profile differs", loaded64, true, profile(128), 64, "profile #7 says 128K, but the model is loaded with 64K"},
+		{"loaded below ARTEX's floor", lmStudioModel{State: "loaded", LoadedContext: 16384}, true, nil, 16, "reload it with at least 32768"},
+		{"not loaded", lmStudioModel{State: "not-loaded", MaxContext: 131072}, true, nil, 0, "not loaded"},
+		{"server did not say", lmStudioModel{}, false, profile(64), 0, ""},
+	}
+	for _, c := range cases {
+		fm := foundModel{ID: "m"}
+		contextFor(&fm, c.info, c.known, c.profile)
+		if fm.ContextK != c.wantK {
+			t.Errorf("%s: ContextK=%d, want %d", c.name, fm.ContextK, c.wantK)
+		}
+		if (c.wantNote == "") != (fm.Note == "") || !strings.Contains(fm.Note, c.wantNote) {
+			t.Errorf("%s: note %q, want one containing %q", c.name, fm.Note, c.wantNote)
+		}
+		if c.profile != nil && (fm.ProfileContextK == nil || *fm.ProfileContextK != c.profile.ContextWindowK) {
+			t.Errorf("%s: ProfileContextK=%v, want %d", c.name, fm.ProfileContextK, c.profile.ContextWindowK)
+		}
+	}
+}

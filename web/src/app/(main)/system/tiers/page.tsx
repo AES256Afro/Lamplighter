@@ -237,8 +237,12 @@ export default function ModelTiersPage() {
     setCreating(true);
     try {
       const r = await lamplighterApi.createProfiles(items);
-      const made = (r.profiles ?? []).filter((p) => !p.existing).length;
-      toast.success(`${made} profile(s) created`);
+      const made = (r.profiles ?? []).filter((p) => !p.existing);
+      toast.success(
+        `${made.length} profile(s) created` +
+          (made.length ? `: ${made.map((p) => `#${p.profile_id} ${p.context_window_k ? `${p.context_window_k}K` : "200K default"}`).join(", ")}` : ""),
+      );
+      for (const p of made) if (p.note) toast.warning(`${p.model}: ${p.note}`);
       loadProfiles();
       await findModels();
     } catch (e) {
@@ -531,17 +535,27 @@ export default function ModelTiersPage() {
                       {r.models.map((m) => {
                         const key = `${r.address}\n${m.id}`;
                         return (
-                          <li key={key} className="flex items-center gap-2 text-sm">
-                            {m.profile_id != null ? (
-                              <Badge variant="outline">profile #{m.profile_id}</Badge>
-                            ) : (
-                              <Checkbox
-                                aria-label={`Create a profile for ${m.id}`}
-                                checked={picked.has(key)}
-                                onCheckedChange={(v) => togglePick(key, v === true)}
-                              />
-                            )}
-                            <span className="font-mono text-xs">{m.id}</span>
+                          <li key={key} className="flex flex-col gap-0.5 text-sm">
+                            <div className="flex flex-wrap items-center gap-2">
+                              {m.profile_id != null ? (
+                                <Badge variant="outline">profile #{m.profile_id}</Badge>
+                              ) : (
+                                <Checkbox
+                                  aria-label={`Create a profile for ${m.id}`}
+                                  checked={picked.has(key)}
+                                  onCheckedChange={(v) => togglePick(key, v === true)}
+                                />
+                              )}
+                              <span className="font-mono text-xs">{m.id}</span>
+                              {m.state === "loaded" && m.loaded_context ? (
+                                <span className="text-muted-foreground text-xs">
+                                  loaded with {m.loaded_context.toLocaleString("en-US")} tokens ({m.context_window_k}K)
+                                </span>
+                              ) : m.state ? (
+                                <span className="text-muted-foreground text-xs">not loaded</span>
+                              ) : null}
+                            </div>
+                            {m.note && <p className="pl-6 text-amber-700 text-xs dark:text-amber-400">{m.note}</p>}
                           </li>
                         );
                       })}

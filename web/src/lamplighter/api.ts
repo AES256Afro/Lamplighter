@@ -41,6 +41,13 @@ export interface ModelAddresses {
 export interface FoundModel {
   id: string;
   profile_id: number | null;
+  // From LM Studio's /api/v0/models; absent for servers that do not answer it.
+  state?: "loaded" | "not-loaded" | string;
+  loaded_context?: number; // tokens the model is loaded with
+  max_context?: number;
+  context_window_k?: number; // what a profile should say: loaded_context / 1024
+  profile_context_window_k?: number; // the existing profile's setting; 0 = ARTEX's 200K default
+  note?: string;
 }
 
 export interface ModelSourceResult {
@@ -57,6 +64,8 @@ export interface CreatedProfile {
   model: string;
   profile_id: number;
   existing: boolean;
+  context_window_k: number; // from the context LM Studio loaded the model with; 0 = not known
+  note?: string;
 }
 
 // Hosted-token cap (server/lamplighter_hostedcap.go): tokens per task, 0 = off.
