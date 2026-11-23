@@ -37,6 +37,10 @@ function day(iso: string): string {
   return iso ? iso.slice(0, 10) : "—";
 }
 
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
 function daysAgo(n: number): string {
   if (n === 0) return "today";
   return n === 1 ? "1 day ago" : `${n} days ago`;
@@ -93,7 +97,9 @@ function ImportCard({ companies, onImported }: { companies: Company[]; onImporte
     try {
       const r = await lamplighterApi.porchlightImport(target, file);
       setResult(r);
-      toast.success(`Imported ${r.result.domains} domains and ${r.result.hosts} hosts into ${r.result.company_name}`);
+      toast.success(
+        `Imported ${count(r.result.domains, "domain")} and ${count(r.result.hosts, "host")} into ${r.result.company_name}`,
+      );
       setFile(null);
       if (fileInput.current) fileInput.current.value = "";
       onImported();
