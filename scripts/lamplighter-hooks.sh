@@ -104,6 +104,22 @@ has guard/guard.go 'intercept.IsLamplighterApprovalTool(ev.ToolName)'
 has guard/guard.go 'g.interceptor.LamplighterMatchPersistence(ev.ToolName, ev.Input)'
 has agent/toolrag.go '"save_task_credential": true, "list_task_credentials": true,'
 has hardening/intercept-rules.sql '/proc/[^/\s"\\]+/environ'
+# M4: sessions and network exposure
+has server/auth.go 'if s.lamplighterSessionRevoked(token) {'
+has server/auth.go 'if !lamplighterAuthBodyOK(r) {'
+has server/auth.go 'if !s.lamplighterScopeAllows(tok, r) {'
+has server/auth.go 'ip := lamplighterLimitKey(clientIP(r, s.trustedProxies))'
+has server/server.go 'if origin := lamplighterCORSOrigin(r); origin != "" {'
+has server/lamplighter_tiers.go 's.registerLamplighterSessionRoutes(mux)'
+has traffic/socks5.go 'return lamplighterSOCKS5Remote(conn, hasUserPass)'
+has notify/email.go 'lamplighterPlaintextAllowed(cfg, host)'
+has install.sh '-p 127.0.0.1:5432:5432'
+has dev.sh '-addr 127.0.0.1:8787'
+has web/src/lib/auth.ts 'window.location.protocol === "https:" ? "; Secure" : ""'
+has "web/src/app/(main)/_components/sidebar/nav-user.tsx" 'await signOut();'
+has "web/src/app/(main)/_components/sidebar/account-switcher.tsx" 'await signOut();'
+has "web/src/app/(main)/system/notify/_components/channel-fields.ts" 'key: "allow_plaintext"'
+has extension/manifest.json '"optional_host_permissions"'
 
 # The lantern, by git blob hash. A changed hash means the file is no longer the
 # lantern (or was re-rendered on purpose: then update the hash here).

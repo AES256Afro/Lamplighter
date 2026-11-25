@@ -223,6 +223,9 @@ func (s *Server) sessionOK(token string) bool {
 	if s.pwdState.Load() == pwdUnreadable {
 		return false
 	}
+	if s.lamplighterSessionRevoked(token) {
+		return false
+	}
 	return verifyJWT(token, s.jwtKey, s.pwdVersion.Load())
 }
 
@@ -337,6 +340,10 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		if strings.HasPrefix(p, "/api/auth/") || p == "/api/health" || p == "/api/ready" {
+			if !lamplighterAuthBodyOK(r) {
+				writeErr(w, 415, "send the request body as application/json")
+				return
+			}
 			h.ServeHTTP(w, r)
 			return
 		}
@@ -347,6 +354,10 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 		}
 		if !s.sessionOK(tok) {
 			writeErr(w, 401, "token is invalid or expired")
+			return
+		}
+		if !s.lamplighterScopeAllows(tok, r) {
+			writeErr(w, 403, "this token can only send captured traffic")
 			return
 		}
 		switch r.Method {
@@ -603,7 +614,7 @@ func (s *Server) passwordChangeWait(r *http.Request) time.Duration {
 	if s.pwdLimit == nil {
 		return 0
 	}
-	ip := clientIP(r, s.trustedProxies)
+	ip := lamplighterLimitKey(clientIP(r, s.trustedProxies))
 	tok := pwdLimitTokenPrefix + extractToken(r)
 	return max(s.pwdLimit.allow(ip), s.pwdLimit.allow(tok))
 }
@@ -612,7 +623,7 @@ func (s *Server) passwordChangeReset(r *http.Request) {
 	if s.pwdLimit == nil {
 		return
 	}
-	s.pwdLimit.reset(clientIP(r, s.trustedProxies))
+	s.pwdLimit.reset(lamplighterLimitKey(clientIP(r, s.trustedProxies)))
 	s.pwdLimit.reset(pwdLimitTokenPrefix + extractToken(r))
 }
 
@@ -630,7 +641,7 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 // against the caller's IP (s.loginLimit, keyed by clientIP) and a successful
 // one clears it. There is no per-account lockout and no password length check here.
 func (s *Server) login(w http.ResponseWriter, r *http.Request, getSetting func(string) (string, bool, error)) {
-	ip := clientIP(r, s.trustedProxies)
+	ip := lamplighterLimitKey(clientIP(r, s.trustedProxies))
 	if wait := s.loginLimit.allow(ip); wait > 0 {
 		secs := int((wait + time.Second - 1) / time.Second)
 		w.Header().Set("Retry-After", strconv.Itoa(secs))

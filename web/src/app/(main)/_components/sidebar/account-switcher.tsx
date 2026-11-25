@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { t } from "@/i18n";
-import { auth } from "@/lib/auth";
+import { signOut } from "@/lamplighter/sessions";
 import { cn, getInitials } from "@/lib/utils";
 
 import { ChangePasswordDialog } from "./change-password-dialog";
@@ -32,8 +32,9 @@ export function AccountSwitcher({
   const [activeUser, setActiveUser] = useState(users[0]);
   const [pwOpen, setPwOpen] = useState(false);
 
-  function handleLogout() {
-    auth.clearToken();
+  // Lamplighter: sign-out ends the session on the server too.
+  async function handleLogout() {
+    await signOut();
     window.location.href = "/login";
   }
 

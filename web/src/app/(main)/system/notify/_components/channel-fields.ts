@@ -112,6 +112,13 @@ export const CHANNEL_FIELDS: Record<string, FieldDef[]> = {
     { key: "from", label: t("From"), kind: "text", placeholder: "artex@example.com" },
     { key: "to", label: t("Recipients"), kind: "list", help: t("Separate multiple addresses with commas") },
     { key: "tls", label: t("Implicit TLS"), kind: "switch", help: t("On for port 465; keep off for 587 (STARTTLS is automatic)") },
+    // Lamplighter: without this, a server that offers no STARTTLS is refused (notify/lamplighter_email.go).
+    {
+      key: "allow_plaintext",
+      label: "Allow unencrypted",
+      kind: "switch",
+      help: "Send even when the server offers no STARTTLS: findings then cross the network in clear. A relay on this machine is always allowed.",
+    },
   ],
 };
 

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { EllipsisVertical, KeyRound, LogOut } from "lucide-react";
+import { EllipsisVertical, KeyRound, LogOut, Plug, ShieldOff } from "lucide-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -15,7 +15,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { t } from "@/i18n";
-import { auth } from "@/lib/auth";
+import { ExtensionTokenDialog } from "@/lamplighter/extension-token-dialog";
+import { signOut, signOutEverywhere } from "@/lamplighter/sessions";
 import { getInitials } from "@/lib/utils";
 
 import { ChangePasswordDialog } from "./change-password-dialog";
@@ -31,9 +32,11 @@ export function NavUser({
 }) {
   const { isMobile } = useSidebar();
   const [pwOpen, setPwOpen] = React.useState(false);
+  const [extOpen, setExtOpen] = React.useState(false);
 
-  function handleLogout() {
-    auth.clearToken();
+  // Lamplighter: sign-out ends the session on the server too.
+  async function handleLogout() {
+    await signOut();
     // Hard navigation: let the browser start a fresh request with the cleared cookie,
     // so middleware reads the empty token correctly and lets /login through
     window.location.href = "/login";
@@ -82,7 +85,24 @@ export function NavUser({
               <KeyRound />
               {t("Change password")}
             </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setExtOpen(true)}>
+              <Plug />
+              Extension token
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={async () => {
+                try {
+                  await signOutEverywhere();
+                } catch {
+                  return;
+                }
+                window.location.href = "/login";
+              }}
+            >
+              <ShieldOff />
+              Sign out everywhere
+            </DropdownMenuItem>
             <DropdownMenuItem onClick={handleLogout} className="text-destructive focus:text-destructive">
               <LogOut />
               {t("Sign out")}
@@ -91,6 +111,7 @@ export function NavUser({
         </DropdownMenu>
       </SidebarMenuItem>
       <ChangePasswordDialog open={pwOpen} onOpenChange={setPwOpen} />
+      <ExtensionTokenDialog open={extOpen} onOpenChange={setExtOpen} />
     </SidebarMenu>
   );
 }

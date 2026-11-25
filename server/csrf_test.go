@@ -168,20 +168,22 @@ func TestCookieCSRFThroughRealMux(t *testing.T) {
 	}
 
 	// Setup from a client that sends neither Origin nor Sec-Fetch-Site (curl).
+	// Lamplighter: the sign-in routes take application/json only.
+	jsonBody := map[string]string{"Content-Type": "application/json"}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, csrfRequest("POST", "/api/auth/init", `{"password":"correct-horse-1","setup_token":"setup-ok"}`, nil))
+	h.ServeHTTP(rec, csrfRequest("POST", "/api/auth/init", `{"password":"correct-horse-1","setup_token":"setup-ok"}`, jsonBody))
 	stale := token(rec)
 	// Login the same way, then from the browser: the login page posts from the
 	// console's own origin and may still hold the cookie of an earlier session.
 	login := `{"username":"ARTEX","password":"correct-horse-1"}`
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, csrfRequest("POST", "/api/auth/login", login, nil))
+	h.ServeHTTP(rec, csrfRequest("POST", "/api/auth/login", login, jsonBody))
 	token(rec)
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, csrfRequest("POST", "/api/auth/login", login, map[string]string{"Cookie": stale}))
+	h.ServeHTTP(rec, csrfRequest("POST", "/api/auth/login", login, map[string]string{"Cookie": stale, "Content-Type": "application/json"}))
 	token(rec)
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, csrfRequest("POST", "/api/auth/login", login, map[string]string{"Cookie": stale, "Origin": "http://example.com", "Sec-Fetch-Site": "same-origin"}))
+	h.ServeHTTP(rec, csrfRequest("POST", "/api/auth/login", login, map[string]string{"Cookie": stale, "Origin": "http://example.com", "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json"}))
 	tok := token(rec)
 
 	for _, tc := range []struct {

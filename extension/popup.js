@@ -13,8 +13,25 @@ async function refreshState() {
 }
 
 $("save").addEventListener("click", async () => {
+  const serverUrl = $("serverUrl").value.trim();
+  // Lamplighter: the extension asks for access to the Lamplighter address only,
+  // instead of holding every site from install.
+  if (serverUrl) {
+    let origin;
+    try {
+      origin = new URL(serverUrl).origin;
+    } catch {
+      $("error").textContent = "The Lamplighter URL is not a valid address.";
+      return;
+    }
+    const granted = await chrome.permissions.request({ origins: [`${origin}/*`] });
+    if (!granted) {
+      $("error").textContent = `Without access to ${origin} the extension cannot send captured traffic.`;
+      return;
+    }
+  }
   await chrome.storage.local.set({
-    serverUrl: $("serverUrl").value.trim(),
+    serverUrl,
     token: $("token").value.trim(),
   });
   $("save").textContent = "Saved ✓";

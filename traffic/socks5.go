@@ -481,6 +481,9 @@ func (s *socks5Server) negotiateAuth(conn net.Conn) (paced bool, ok bool) {
 	// Prefer username/password when offered so clients carrying the pace marker
 	// (egress.PaceUser) can pass it through without requiring real credentials.
 	// Accept no-auth for loopback clients.
+	if !isLoopbackRemote(conn.RemoteAddr()) {
+		return lamplighterSOCKS5Remote(conn, hasUserPass)
+	}
 	if hasUserPass {
 		if _, err := conn.Write([]byte{socks5Version, socks5AuthUserPass}); err != nil {
 			return false, false
