@@ -76,6 +76,17 @@ has server/engine.go 'repeat.run(workCtx)'
 has web/src/navigation/sidebar/sidebar-items.ts '...lamplighterSystemItems'
 # Connection test offers the model no tools
 has agent/provider.go 'DisableBackgroundTasks: true,'
+# M1: root boundary and secret leaks
+has server/workspace.go 'lamplighterWSWrite(cp, []byte(req.Content))'
+has server/workspace.go 'lamplighterWSMkdir(cp)'
+has server/workspace.go 'lamplighterWSRemove(cp)'
+has server/workspace.go 'lamplighterSaveUpload(hdr, dest)'
+has traffic/traffic.go 'lamplighterTightenIndexPerms(filepath.Join(dir, "_index"))'
+has agent/capture.go 'shown := lamplighterRedactToolText(ev.ToolUse.Name, in)'
+has agent/capture.go 'shown := lamplighterRedactToolText(toolNames[ev.ToolResult.ToolUseID], out)'
+has server/server.go 'lamplighterConsoleHeaders(w.Header())'
+has web/src/components/markdown.tsx '[image: {alt || src}]'
+has scripts/backup.sh 'umask 077'
 
 # The lantern, by git blob hash. A changed hash means the file is no longer the
 # lantern (or was re-rendered on purpose: then update the hash here).

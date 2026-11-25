@@ -213,11 +213,7 @@ func (s *Server) wsWrite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "target is a directory")
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-		writeErr(w, 500, safeFSErr(err))
-		return
-	}
-	if err := os.WriteFile(abs, []byte(req.Content), 0o644); err != nil {
+	if err := lamplighterWSWrite(cp, []byte(req.Content)); err != nil {
 		writeErr(w, 500, safeFSErr(err))
 		return
 	}
@@ -239,7 +235,7 @@ func (s *Server) wsMkdir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	abs := cp.realPath
-	if err := os.MkdirAll(abs, 0o755); err != nil {
+	if err := lamplighterWSMkdir(cp); err != nil {
 		writeErr(w, 500, safeFSErr(err))
 		return
 	}
@@ -268,7 +264,7 @@ func (s *Server) wsDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "path does not exist")
 		return
 	}
-	if err := os.RemoveAll(cp.entryPath); err != nil {
+	if err := lamplighterWSRemove(cp); err != nil {
 		writeErr(w, 500, safeFSErr(err))
 		return
 	}
@@ -331,7 +327,7 @@ func (s *Server) wsUpload(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "invalid path")
 			return
 		}
-		if err := saveUpload(hdr, dest.realPath); err != nil {
+		if err := lamplighterSaveUpload(hdr, dest); err != nil {
 			writeErr(w, 500, safeFSErr(err))
 			return
 		}

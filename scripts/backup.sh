@@ -15,6 +15,9 @@
 #   gunzip -c backups/artex-db-<ts>.sql.gz | docker compose exec -T postgres \
 #     psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
 set -euo pipefail
+# Lamplighter: the dump and the data archive hold findings, captured traffic and
+# the capture CA key; only the owner may read them.
+umask 077
 cd "$(dirname "$0")/.."
 
 usage() { sed -n '2,15p' "$0" | sed 's/^# \?//'; }
