@@ -7,3 +7,6 @@ skills/php2shell/ export-ignore
 # diffs and blame as text. Merges stay binary; the fork never edits this file, so an upstream
 # change still merges cleanly.
 web/src/components/exploration-graph.tsx diff
+# Lamplighter (audit D-19): migration checksums hash the file bytes, so a CRLF
+# checkout must not change them.
+*.sql text eol=lf

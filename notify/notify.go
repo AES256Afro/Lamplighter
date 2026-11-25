@@ -16,6 +16,8 @@
 // implementation itself is not allowed.
 package notify
 
+import "strings"
+
 // Channel kind identifiers. The values are also the valid set of
 // notification_channels.kind, whitelisted on the server side (same approach as
 // findings.status — no DB CHECK constraint, so adding channels later is easy).
@@ -48,7 +50,9 @@ var severityRank = map[string]int{
 }
 
 // SeverityRank returns the ordinal of a severity; unknown severities return 0.
-func SeverityRank(severity string) int { return severityRank[severity] }
+func SeverityRank(severity string) int {
+	return severityRank[strings.ToLower(strings.TrimSpace(severity))] // Lamplighter: audit F-1
+}
 
 // SeverityLabel returns the severity name with an emoji, used in message titles
 // and card coloring. Unknown severities are echoed as-is, never invented.

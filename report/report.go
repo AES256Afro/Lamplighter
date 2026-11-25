@@ -72,6 +72,8 @@ func Markdown(in Input) string {
 
 	// summary
 	fmt.Fprintf(&b, "## Summary\n\n")
+	var setAside []lamplighterExcluded
+	in.Findings, setAside = lamplighterTriage(in.Findings, in.Quality) // Lamplighter: audit F-2
 	fmt.Fprintf(&b, "- Confirmed findings: **%d**\n", len(in.Findings))
 	fmt.Fprintf(&b, "- Assets: ")
 	var types []string
@@ -98,13 +100,13 @@ func Markdown(in Input) string {
 			v.Q = qualityFromRows(n.ID, in.Quality)
 			fs = append(fs, v)
 		}
-		sort.SliceStable(fs, func(i, j int) bool { return sevRank[fs[i].Severity] < sevRank[fs[j].Severity] })
+		sort.SliceStable(fs, func(i, j int) bool { return lamplighterRank(fs[i].Severity) < lamplighterRank(fs[j].Severity) })
 		for i, f := range fs {
 			fmt.Fprintf(&b, "### %d. [%s] %s\n\n", i+1, strings.ToUpper(nz(f.Severity, "info")), nz(f.Name, nz(f.VulnClass, "Uncategorized")))
 			fmt.Fprintf(&b, "%s\n\n", nz(f.Summary, ""))
 			b.WriteString(qualityBullets(f.Q, true)) // honest proof strength, including its gaps
 			if f.PoC != "" {
-				fmt.Fprintf(&b, "**PoC / Evidence:**\n\n```\n%s\n```\n\n", f.PoC)
+				fmt.Fprintf(&b, "**PoC / Evidence:**\n\n%s\n\n", lamplighterCodeBlock(f.PoC))
 			}
 			b.WriteString(qualityNarrative(f.Q)) // why it holds / what failed, only when written
 			// The same warning, from the same helper, that the findings export prints: a
@@ -113,6 +115,8 @@ func Markdown(in Input) string {
 			b.WriteString(detailedReport(f.Q.Report, "**Detailed report:**"))
 		}
 	}
+
+	b.WriteString(lamplighterExcludedSection(setAside))
 
 	if c := in.Coverage; c != nil {
 		fmt.Fprintf(&b, "## Coverage gaps\n\n")

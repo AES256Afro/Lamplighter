@@ -361,6 +361,9 @@ func (b *whereBuilder) buildLeaf(e Expr) (string, error) {
 		if op != "=" && op != "!=" && op != ">" && op != ">=" && op != "<" && op != "<=" {
 			return "", fmt.Errorf("field %s does not support operator %s", f, e.Op)
 		}
+		if op == "!=" { // Lamplighter (audit D-13): a row with no value is not equal to n
+			return fmt.Sprintf("%s IS DISTINCT FROM %s", col, b.next(n)), nil
+		}
 		return fmt.Sprintf("%s %s %s", col, op, b.next(n)), nil
 	}
 
@@ -369,10 +372,10 @@ func (b *whereBuilder) buildLeaf(e Expr) (string, error) {
 		switch e.Op {
 		case "==":
 			return b.next(e.Value) + " = ANY(" + col + ")", nil
-		case "!=":
-			return "NOT (" + b.next(e.Value) + " = ANY(" + col + "))", nil
+		case "!=": // Lamplighter (audit D-13): an empty or missing array holds no value
+			return "NOT COALESCE(" + b.next(e.Value) + " = ANY(" + col + "), false)", nil
 		case "=":
-			p := b.next("%" + e.Value + "%")
+			p := b.next("%" + lamplighterLikeEscape(e.Value) + "%")
 			return "EXISTS (SELECT 1 FROM unnest(" + col + ") t(v) WHERE v ILIKE " + p + ")", nil
 		default:
 			return "", fmt.Errorf("array field %s does not support operator %s", f, e.Op)
@@ -383,17 +386,17 @@ func (b *whereBuilder) buildLeaf(e Expr) (string, error) {
 	if col, ok := knownStringFields[f]; ok {
 		switch e.Op {
 		case "=":
-			return col + " ILIKE " + b.next("%"+e.Value+"%"), nil
+			return col + " ILIKE " + b.next("%"+lamplighterLikeEscape(e.Value)+"%"), nil
 		case "==":
 			return col + " = " + b.next(e.Value), nil
-		case "!=":
-			return col + " NOT ILIKE " + b.next("%"+e.Value+"%"), nil
+		case "!=": // Lamplighter (audit D-13): an asset with no value does not contain it
+			return "(" + col + " IS NULL OR " + col + " NOT ILIKE " + b.next("%"+lamplighterLikeEscape(e.Value)+"%") + ")", nil
 		default:
 			return "", fmt.Errorf("string field %s does not support operator %s", f, e.Op)
 		}
 	}
 
-	return "", fmt.Errorf("unknown field: %s", f)
+	return "", fmt.Errorf("unknown field: %s (to search for the text, put it in double quotes)", f) // Lamplighter: audit D-14
 }
 
 func buildDSLWhere(node *astNode) (string, []any, error) {
@@ -427,7 +430,7 @@ func tryParseFieldExpr(s string, pos int) (Expr, int, bool) {
 		i++
 	}
 	field := strings.ToLower(s[pos:i])
-	if !isKnownField(field) {
+	if !isKnownField(field) && !lamplighterLooksLikeField(s, i) {
 		return Expr{}, pos, false
 	}
 	if i >= len(s) {
