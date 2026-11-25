@@ -57,6 +57,9 @@ and renaming them would conflict on every merge:
 | M1 | `server/server.go` | The console route calls `lamplighterConsoleHeaders(w.Header())` after `consoleHeaders` | A second Content-Security-Policy on console documents (audit B-5, in part): `img-src 'self' data: blob:; object-src 'none'; base-uri 'self'`. No `script-src` yet: the exported pages' inline scripts need build-time hashes |
 | M1 | `web/src/components/markdown.tsx` | An `img` entry in `components` renders a link, `[image: alt]`, instead of an `<img>` | Markdown images (audit E-11): reports and transcripts carry text shaped by the target and the model, and an image URL is fetched when the page opens, with no click |
 | M1 | `scripts/backup.sh` | `umask 077` after `set -euo pipefail`, with a comment | Backups (audit D-4): the dump and the data archive, which holds the capture CA key and the traffic index, were written 0644 |
+| M2 | `update.sh` | `update_docker` sources `scripts/lamplighter-compose.sh` after the `.env` check | The Docker update (audit F-8) ran `docker compose build artex` and `up -d artex` with ARTEX's compose file alone, which put plain ARTEX in place of `lamplighter:local`. The sourced file sets `COMPOSE_FILE` to both compose files unless one is already set, in the environment or in `.env` |
+| M2 | `db/secrets.go` | `InitSecrets` calls `lamplighterRekey(ctx, conn, box)` before the key check | Key rotation (audit D-11): a stored secret that did not open under `secret.key` stopped startup, and ARTEX knows one key. With `LAMPLIGHTER_SECRET_KEY_PREVIOUS` set, such values are opened under that key and sealed again under the current one |
+| M2 | `README.md`, `docs/OPS.md` | Backups: Lamplighter's backup and restore scripts in place of the `gunzip … \| psql` restore; OPS.md section 4 describes `LAMPLIGHTER_SECRET_KEY_PREVIOUS` | The documented restore (audit D-2, F-19) loaded a dump into a database startup had already filled: every table with rows was skipped and `psql` reported success. In OPS.md the command also read `$POSTGRES_USER` from the host shell, where it is not set |
 
 Strings Lamplighter changes are plain text, not `t()` calls. The page is English only (patch 7), and
 `npm run test:i18n` requires every `t()` key to exist in `tr.json` and `zh-CN.json`, which stay as
@@ -100,6 +103,11 @@ Upstream never edits these, so they never conflict.
 | `server/lamplighter_headers.go` | M1: the console's second Content-Security-Policy |
 | `traffic/lamplighter_perms.go`, `traffic/lamplighter_perms_test.go` | M1: restricts the traffic index directory and files to the server's user |
 | `agent/lamplighter_redact.go`, `agent/lamplighter_redact_test.go` | M1: blanks task passwords and bbot API keys in what the activity log keeps |
+| `scripts/lamplighter-backup.sh` | M2: one backup of the database (through `scripts/backup.sh`), `data/` and `keys/`. The traffic index goes in as a snapshot made with SQLite's backup call inside the `artex` container (audit A-8, D-6) |
+| `scripts/lamplighter-restore.sh` | M2: restores such a backup into an empty database, after dumping the current one and moving `data/` and `keys/` aside (audit D-2) |
+| `scripts/lamplighter-compose.sh` | M2: sourced by the two scripts above and by `update.sh`. `ll_env` reads one value from `.env` without sourcing the file; `COMPOSE_FILE` defaults to ARTEX's compose file plus Lamplighter's overlay |
+| `scripts/test-lamplighter-compose.sh` | M2: tests of `ll_env` and the `COMPOSE_FILE` default |
+| `db/lamplighter_rekey.go`, `db/lamplighter_rekey_test.go` | M2: re-seals stored secrets from the previous key at startup; the test needs PostgreSQL |
 | `web/src/lamplighter/api.ts`, `web/src/lamplighter/nav.ts` | Phase 1: API client (tiers, Find models, hosted-token cap) and the menu entry |
 | `web/src/app/(main)/system/tiers/page.tsx` | Phase 1: the Model tiers page, with the hosted-token cap, Find models and the repeat limit |
 | `boxpilot/lamplighter.yaml` | Phase 2: the BoxPilot private app `private-lamplighter` that runs Lamplighter on Big Box (Big Box, below) |
@@ -146,9 +154,11 @@ LM Studio loads a model on first use with its default context length. Load it wi
 window and give the profile the same size, so ARTEX compacts before the model overflows, for
 example `lms load <model> -c 65536` and `context_window_k` 64.
 
-`scripts/backup.sh --with-data` dumps the database and archives `data/`, but not `keys/`, whose
-`secret.key` decrypts the API keys stored in profiles. Archive `keys/` with each backup, for
-example `tar -czf backups/lamplighter-keys-<time>.tar.gz keys` (`backups/` is git-ignored).
+`scripts/lamplighter-backup.sh` writes the database, `data/` and `keys/` as three files with one
+timestamp, and `scripts/lamplighter-restore.sh <timestamp>` puts them back; see
+[OPS.md](OPS.md#3-backup-and-restore). ARTEX's `scripts/backup.sh` alone dumps the database, adds
+`data/` with `--with-data` and never archives `keys/`, whose `secret.key` decrypts the API keys
+stored in profiles. `backups/` is git-ignored.
 
 ## Model tiers (Phase 1)
 

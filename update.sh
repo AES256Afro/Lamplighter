@@ -35,6 +35,10 @@ update_docker(){
   command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 \
     || die "docker / docker compose not detected; install and deploy with ./install.sh first"
   [ -f .env ] || die ".env not found; run ./install.sh first to complete the initial deployment"
+  # Lamplighter: build and run with docker-compose.lamplighter.yml on top, so the
+  # update keeps Lamplighter's image instead of putting plain ARTEX in its place.
+  # shellcheck source=scripts/lamplighter-compose.sh
+  . scripts/lamplighter-compose.sh
 
   # Touch only artex: postgres is pinned to 16-alpine and does not need upgrading along
   # (pulling it wastes bandwidth, and a major version bump risks compatibility). artex

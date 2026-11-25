@@ -49,20 +49,41 @@ and are edited in **System → LLM / Settings / Notify**, not in `config.json`.
 ## 3. Backup and restore
 
 ```bash
-scripts/backup.sh                       # database dump only, 14 rotations
-scripts/backup.sh --with-data --keep 30 # also archive the data/ bind mount
+scripts/lamplighter-backup.sh             # database, data/ and keys/, 14 rotations of each
+scripts/lamplighter-backup.sh --keep 30
 ```
 
-The dump runs inside the `postgres` compose service, so no host `psql` is needed. Restore:
+It writes three files that share one timestamp into `backups/`, readable only by their owner:
+
+| File | Holds |
+| --- | --- |
+| `artex-db-<ts>.sql.gz` | The database, dumped inside the `postgres` service by `scripts/backup.sh` |
+| `artex-data-<ts>.tar.gz` | `data/`. The traffic index is a snapshot taken with SQLite's backup call inside the `artex` container, because copying a database the server is writing can give a file that does not open |
+| `lamplighter-keys-<ts>.tar.gz` | `keys/`. `secret.key` opens the stored secrets; `jwt.key` signs sessions |
+
+Run it as a user that can read `data/` (root on Linux: the container writes it). Copy `backups/`
+off the computer, and keep the keys archive apart from the other two: together they open every
+stored secret.
+
+Restore:
 
 ```bash
-gunzip -c backups/artex-db-<ts>.sql.gz | docker compose exec -T postgres \
-  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+scripts/lamplighter-restore.sh latest            # or a timestamp
+scripts/lamplighter-restore.sh <ts> --db-only    # leave data/ and keys/ alone
 ```
 
-Back up the key directory as well: without it, JWTs cannot be verified and sealed
-secrets cannot be decrypted. Keep it outside the database backup but under the same
-access controls.
+It checks that each archive can be read, stops the `artex` service, dumps the current database to
+`backups/before-restore-<now>-db.sql.gz`, drops the database, creates it empty and loads the dump
+(stopping at the first error), moves `keys/` and `data/` aside as `*.before-restore-<now>`, unpacks
+the archived ones and starts `artex`. Nothing moved aside is deleted; remove those copies once the
+restored program works. `--help` lists the options.
+
+Do not load a dump into a running stack with `psql`. Startup has already created the schema and
+its seeded rows, so every table that has rows (settings, agents, intercept rules, MCP servers) is
+skipped, and `psql` reports success anyway.
+
+`scripts/backup.sh` alone still dumps only the database (`--with-data` adds `data/`, copied as
+it is, and never `keys/`).
 
 ## 4. Key rotation
 
@@ -72,8 +93,12 @@ access controls.
 - **`secret.key`** (or `ARTEX_SECRET_KEY`) — AES-256-GCM key for API keys, MCP env,
   task credentials and captured auth headers. Startup never overwrites an existing key.
   If it changes, values sealed under the old key cannot be decrypted (the code returns
-  an error rather than leaking ciphertext as plaintext). Re-enter those secrets in the
-  UI, or keep the previous key available until the migration is complete.
+  an error rather than leaking ciphertext as plaintext) and startup refuses to go on.
+  To change the key, or after `secret.key` was replaced by mistake, start once with the
+  old key in `LAMPLIGHTER_SECRET_KEY_PREVIOUS` (base64 or hex, as `secret.key` holds it):
+  startup opens each stored secret under the old key, seals it again under the current
+  one and logs how many it re-sealed. Remove the variable after that start. A value that
+  opens under neither key stops startup and nothing is rewritten.
 
 Plan a short maintenance window for either rotation.
 

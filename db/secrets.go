@@ -290,6 +290,9 @@ func (d *DB) InitSecrets(keyDir string) error {
 		if err != nil {
 			return err
 		}
+		if err := lamplighterRekey(ctx, conn, box); err != nil {
+			return err
+		}
 		// A key other than the one that sealed the data fails here, at startup.
 		for _, c := range secretColumns {
 			var v string

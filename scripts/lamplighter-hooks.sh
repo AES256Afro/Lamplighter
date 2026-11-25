@@ -87,6 +87,11 @@ has agent/capture.go 'shown := lamplighterRedactToolText(toolNames[ev.ToolResult
 has server/server.go 'lamplighterConsoleHeaders(w.Header())'
 has web/src/components/markdown.tsx '[image: {alt || src}]'
 has scripts/backup.sh 'umask 077'
+# M2: backups, restore and key rotation
+has update.sh '. scripts/lamplighter-compose.sh'
+has db/secrets.go 'lamplighterRekey(ctx, conn, box)'
+has README.md 'scripts/lamplighter-restore.sh <timestamp|latest>'
+has docs/OPS.md 'LAMPLIGHTER_SECRET_KEY_PREVIOUS'
 
 # The lantern, by git blob hash. A changed hash means the file is no longer the
 # lantern (or was re-rendered on purpose: then update the hash here).

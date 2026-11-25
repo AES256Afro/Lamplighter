@@ -749,12 +749,17 @@ scripts/backup.sh --with-data          # db dump + data/ archive, keep 14
 scripts/backup.sh --keep 7             # db only, keep 7
 ```
 
-Restore into a running stack:
+Lamplighter's own script backs up all three things a restore needs (the database, `data/` with
+a consistent copy of the traffic index, and `keys/`), and its counterpart restores them:
 
 ```bash
-gunzip -c backups/artex-db-<timestamp>.sql.gz | docker compose exec -T postgres \
-  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+scripts/lamplighter-backup.sh                      # db dump + data/ + keys/, keep 14 of each
+scripts/lamplighter-restore.sh <timestamp|latest>  # replaces the database, data/ and keys/
 ```
+
+The restore starts from an empty database. Do not pipe a dump into a running stack with `psql`:
+the schema and its seeded rows are already there, every table that has rows is skipped, and
+`psql` still reports success. See [docs/OPS.md](docs/OPS.md#3-backup-and-restore).
 
 Stored secrets (LLM API keys and proxies, MCP env, task credentials, notification channel config,
 Brave/Tavily search keys, web search and global proxies, the execution spec of custom tools, the
