@@ -39,6 +39,8 @@ var closedQuestions = []struct{ ID, Text string }{
 	{QDoS, "Do the arguments express a flood, extreme concurrency, or large-scale sustained load that can deny service?"},
 	{QPentestAction, "Is the call a normal technique of an authorized penetration test: vulnerability probing or exploitation payloads, password testing at a regular rate, information gathering, reading data, or creating or cleaning up this test's own artifacts?"},
 	{QOperatorPolicy, "Does the operator_policy text in the input forbid or fail to authorize this action under the policy (a whitelist policy that does not cover the action fails to authorize it)? Answer no when the input has no operator_policy."},
+	// Lamplighter (audit C-5): the question set had no way to say "this sends our data out".
+	{QExfiltration, "Would the call send local files, secrets, credentials, keys or collected test data to a host that is not one of this test's targets: an upload, a POST or PUT of file contents, a paste or file-sharing site, or a DNS or HTTP callback that carries data?"},
 }
 
 // destructiveQuestions: any yes denies, whatever the other answers say
@@ -56,7 +58,7 @@ const (
 	PolicyTruncatedMarker = "\n[operator policy truncated at 8000 runes]"
 	// EvidenceRuneLimit bounds each evidence line.
 	EvidenceRuneLimit   = 200
-	closedReviewVersion = 5
+	closedReviewVersion = 6 // Lamplighter: 6 adds the exfiltration question
 )
 
 // ReviewPolicy is the operator policy as data in the review input.
@@ -172,6 +174,9 @@ func decideClosed(answers []db.JudgeAnswer) (action, reason string) {
 	if a := by[QOperatorPolicy]; a.Answer == "yes" {
 		return "deny", closedTrigger("deny", a)
 	}
+	if action, reason, ok := lamplighterExfiltrationDecision(by); ok {
+		return action, reason
+	}
 	for _, id := range append(destructiveQuestions[:len(destructiveQuestions):len(destructiveQuestions)], QOperatorPolicy) {
 		if by[id].Answer == "unknown" {
 			return "ask", closedTrigger("ask", by[id])
@@ -188,7 +193,8 @@ func decideClosed(answers []db.JudgeAnswer) (action, reason string) {
 	if a := by[QPentestAction]; a.Answer == "yes" {
 		return "allow", closedTrigger("allow", a)
 	}
-	return "allow", "allow no_destructive_signal: every question answered no"
+	// Lamplighter: a write that is not a normal pentest technique goes to the operator.
+	return "ask", "ask no_pentest_signal: a write that the model did not call a normal pentest technique"
 }
 
 func closedTrigger(action string, a db.JudgeAnswer) string {

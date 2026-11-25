@@ -34,8 +34,10 @@ path). Change the timeout or action in the console or in `intercept-rules.sql`.
 - **One enforced rule.** Reading `/app/keys/*`, `/proc/<pid>/environ`, or the DSN
   is a `deny` (not an approval). The SHA-256 blocklist and the rest are agent
   discipline.
-- **Target-only mode.** Where the run uses target-only tool mode, only the
-  built-in rules are consulted and these are not; the skill still binds the agent.
+- **Target-only mode.** The planner and the main agent run in target-only tool
+  mode. In ARTEX only the built-in rules are consulted there. Lamplighter also
+  applies every `deny` rule there, so the keys and DSN rule binds them; the
+  `ask` rules here still do not, and the skill still binds the agent.
 
 ## Tests
 

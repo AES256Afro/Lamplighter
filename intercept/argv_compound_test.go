@@ -183,16 +183,17 @@ func TestArgvDenyAndAskCompoundAndWrapped(t *testing.T) {
 	for _, action := range []string{"deny", "ask"} {
 		for _, tc := range nmapShouldNotMatch {
 			t.Run(action+"/nomatch/"+tc.name, func(t *testing.T) {
-				if dec, ok := matchSingleArgvRule(action, `["nmap"]`, "Bash", bashInput(tc.cmd)); ok {
+				// Lamplighter: a rule that cannot check the command asks instead (lamplighter_gates_test.go).
+				if dec, ok := matchSingleArgvRule(action, `["nmap"]`, "Bash", bashInput(tc.cmd)); ok && !lamplighterIsUncheckedAsk(dec) {
 					t.Errorf("%s [\"nmap\"] on %q unexpectedly matched: %+v", action, tc.cmd, dec)
 				}
 			})
 		}
 	}
 
-	// Non-Bash tool never matches argv rules.
-	if dec, ok := matchSingleArgvRule("deny", `["nmap"]`, "shell_open", bashInput("nmap -p 80 x")); ok {
-		t.Errorf("non-Bash tool matched deny rule: %+v", dec)
+	// Lamplighter: shell_open runs shell text too, so deny and ask argv rules read it.
+	if _, ok := matchSingleArgvRule("deny", `["nmap"]`, "shell_open", bashInput("nmap -p 80 x")); !ok {
+		t.Errorf("shell_open escaped a deny rule")
 	}
 }
 
@@ -264,7 +265,8 @@ func TestArgvCompoundMalformedInputDoesNotPanic(t *testing.T) {
 	}
 	for _, action := range []string{"deny", "ask", "allow"} {
 		for _, in := range inputs {
-			if dec, ok := matchSingleArgvRule(action, `["nmap"]`, "Bash", in); ok {
+			// Lamplighter: deny and ask may answer with an approval for text that does not parse.
+			if dec, ok := matchSingleArgvRule(action, `["nmap"]`, "Bash", in); ok && !(action != "allow" && lamplighterIsUncheckedAsk(dec)) {
 				t.Errorf("%s matched malformed input %q: %+v", action, string(in), dec)
 			}
 		}

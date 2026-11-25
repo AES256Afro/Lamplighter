@@ -713,23 +713,36 @@ func (i *Interceptor) Match(toolName string, input []byte) (Decision, bool) {
 	if err != nil {
 		return storeUnreadableDecision(), true
 	}
+	// Lamplighter: a deny or ask argv rule that cannot check the command asks,
+	// unless a later rule denies or asks outright. An allow never overrides it.
+	var unchecked *Decision
 	for _, r := range rules {
-		if ruleMatches(r, toolName, input) {
-			msg := r.Message
-			if msg == "" {
-				msg = defaultMessage(r.Action, r.Name)
+		if !ruleMatches(r, toolName, input) {
+			if unchecked == nil {
+				unchecked = lamplighterUncheckedDecision(r, toolName, input)
 			}
-			configJSON, _ := json.Marshal(r.InterceptRule)
-			return Decision{
-				RuleName: r.Name, ConfigDigest: digestInput(configJSON),
-				Action:         r.Action,
-				Message:        msg,
-				RuleID:         r.ID,
-				TimeoutEnabled: r.TimeoutEnabled,
-				TimeoutSeconds: r.TimeoutSeconds,
-				TimeoutAction:  r.TimeoutAction,
-			}, true
+			continue
 		}
+		if r.Action == "allow" && unchecked != nil {
+			return *unchecked, true
+		}
+		msg := r.Message
+		if msg == "" {
+			msg = defaultMessage(r.Action, r.Name)
+		}
+		configJSON, _ := json.Marshal(r.InterceptRule)
+		return Decision{
+			RuleName: r.Name, ConfigDigest: digestInput(configJSON),
+			Action:         r.Action,
+			Message:        msg,
+			RuleID:         r.ID,
+			TimeoutEnabled: r.TimeoutEnabled,
+			TimeoutSeconds: r.TimeoutSeconds,
+			TimeoutAction:  r.TimeoutAction,
+		}, true
+	}
+	if unchecked != nil {
+		return *unchecked, true
 	}
 	return Decision{}, false
 }
@@ -816,7 +829,8 @@ func ruleMatches(r compiledRule, toolName string, input []byte) bool {
 			if CheckArgvAllow(r.argv) != nil {
 				return false
 			}
-			return r.MatchTarget == "tool_input" && argvRuleMatches(r.argv, toolName, input)
+			return r.MatchTarget == "tool_input" && argvRuleMatches(r.argv, toolName, input) &&
+				!lamplighterAllowRefused(toolName, input)
 		}
 		if r.Action == "deny" || r.Action == "ask" {
 			return r.MatchTarget == "tool_input" && argvCompoundMatches(r.argv, toolName, input)

@@ -430,16 +430,25 @@ func TestTargetGateSeamAllowsWithoutDBWrite(t *testing.T) {
 	}
 	ring := len(task.Guard.Audit())
 
+	// Lamplighter: the operator's deny rules reach the target-only guard too, and
+	// log their row; a call no deny rule matches is still allowed untouched.
+	if block, _, _ := task.TargetGuard.Hooks().PreToolUse(ctx, "Bash", input); !block {
+		t.Fatal("target-only hooks: the operator's deny rule was not applied")
+	}
+	if n := rows(); n != 2 {
+		t.Fatalf("target-only deny logged %d intercept rows in all, want 2", n)
+	}
+	input = []byte(`{"command":"echo ok"}`)
 	block, msg, updated := task.TargetGuard.Hooks().PreToolUse(ctx, "Bash", input)
 	if block || msg != "" || updated != nil {
 		t.Fatalf("target-only hooks: block=%v msg=%q updated=%q, want the call allowed untouched", block, msg, updated)
 	}
 	task.TargetGuard.Hooks().PostToolUse(ctx, "Bash", input, []byte(`"ok"`), false)
-	if n := rows(); n != 1 {
-		t.Fatalf("target-only hooks changed the intercept rows: %d, want 1", n)
+	if n := rows(); n != 2 {
+		t.Fatalf("target-only hooks changed the intercept rows: %d, want 2", n)
 	}
-	if n := len(task.TargetGuard.Audit()); n != 0 {
-		t.Fatalf("target-only guard wrote %d audit entries, want none", n)
+	if n := len(task.TargetGuard.Audit()); n != 1 { // Lamplighter: the deny above
+		t.Fatalf("target-only guard wrote %d audit entries, want the deny's one", n)
 	}
 	if n := len(task.Guard.Audit()); n != ring {
 		t.Fatalf("the task's audit ring grew from %d to %d entries", ring, n)

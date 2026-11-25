@@ -92,6 +92,18 @@ has update.sh '. scripts/lamplighter-compose.sh'
 has db/secrets.go 'lamplighterRekey(ctx, conn, box)'
 has README.md 'scripts/lamplighter-restore.sh <timestamp|latest>'
 has docs/OPS.md 'LAMPLIGHTER_SECRET_KEY_PREVIOUS'
+# M3: approval gates that fail closed
+has intercept/argv_compound.go 'command, ok := lamplighterShellCommand(toolName, input)'
+has intercept/intercept.go 'unchecked = lamplighterUncheckedDecision(r, toolName, input)'
+has intercept/intercept.go '!lamplighterAllowRefused(toolName, input)'
+has intercept/closed_judge.go 'lamplighterExfiltrationDecision(by)'
+has intercept/closed_judge.go '{QExfiltration, '
+has intercept/closed_judge.go 'return "ask", "ask no_pentest_signal'
+has guard/guard.go 'g.lamplighterTargetOnly(ctx, ev, cmd)'
+has guard/guard.go 'intercept.IsLamplighterApprovalTool(ev.ToolName)'
+has guard/guard.go 'g.interceptor.LamplighterMatchPersistence(ev.ToolName, ev.Input)'
+has agent/toolrag.go '"save_task_credential": true, "list_task_credentials": true,'
+has hardening/intercept-rules.sql '/proc/[^/\s"\\]+/environ'
 
 # The lantern, by git blob hash. A changed hash means the file is no longer the
 # lantern (or was re-rendered on purpose: then update the hash here).

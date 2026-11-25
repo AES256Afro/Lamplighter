@@ -157,12 +157,15 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event, cmd string) h
 			g.interceptor.Log(ctx, intercept.ConvIDFromContext(ctx), dec, ev.ToolName, ev.Input, "denied")
 			return g.block(ev.ToolName, systemBlockMessage(dec.Message), cmd)
 		}
+		if res, done := g.lamplighterTargetOnly(ctx, ev, cmd); done {
+			return res
+		}
 	}
 	scope, gated := g.gateScope(ctx)
 	rules := !g.targetOnly && g.interceptor != nil && g.interceptor.IsToolEnabled(ev.ToolName)
 	// Persistence tools (custom tools, MCP servers, skills) always meet their built-in
 	// approval, in the target-only guard too; see intercept.MatchPersistence.
-	persist := g.interceptor != nil && intercept.IsPersistenceTool(ev.ToolName)
+	persist := g.interceptor != nil && (intercept.IsPersistenceTool(ev.ToolName) || intercept.IsLamplighterApprovalTool(ev.ToolName))
 	if !rules && !gated && !persist {
 		return hook.Result{}
 	}
@@ -170,7 +173,7 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event, cmd string) h
 	var dec intercept.Decision
 	matched := false
 	if persist {
-		dec, matched = g.interceptor.MatchPersistence(ev.ToolName, ev.Input)
+		dec, matched = g.interceptor.LamplighterMatchPersistence(ev.ToolName, ev.Input)
 	}
 	if !matched && rules {
 		dec, matched = g.interceptor.Match(ev.ToolName, ev.Input)
