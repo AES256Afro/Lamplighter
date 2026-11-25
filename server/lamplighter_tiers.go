@@ -188,17 +188,33 @@ func (s *Server) lamplighterTiersView(pg *db.DB) (tiersView, error) {
 }
 
 // writeLamplighterTiers writes the agent bindings and the fallback switches
-// for t. Agents not created yet are skipped (the retester and reporter are
-// seeded on demand); saving the tiers again binds them.
-func writeLamplighterTiers(pg *db.DB, m *Manager, t lamplighterTiers) error {
+// for t, given the tiers saved before (prev).
+//
+// Bindings (audit A-2): a tier whose profile changed rebinds its agents that
+// were unbound or bound to the tier's previous profile; an agent bound to
+// some other profile, on System > Agents, keeps it and the page shows the
+// difference. A tier that did not change binds only its unbound agents, so a
+// save that changes a switch or the repeat limit moves no binding. Agents not
+// created yet are skipped (the retester and reporter are seeded on demand);
+// saving again binds them.
+//
+// The fallback switch (audit A-1) changes ARTEX's failover settings only when
+// it is turned on or off. Turning it on records the failover state it changes;
+// turning it off puts that state back.
+func writeLamplighterTiers(pg *db.DB, m *Manager, prev, t lamplighterTiers) error {
 	for _, group := range lamplighterTierAgents {
-		id := t.profile(group.Tier)
+		before, id := prev.profile(group.Tier), t.profile(group.Tier)
+		changed := !sameOptionalID(before, id)
 		for _, key := range group.Agents {
 			a, err := pg.GetAgentByKey(key)
 			if err != nil {
 				return err
 			}
-			if a == nil {
+			if a == nil || sameOptionalID(a.LLMProfileID, id) {
+				continue
+			}
+			ours := a.LLMProfileID == nil || (changed && sameOptionalID(a.LLMProfileID, before))
+			if !ours {
 				continue
 			}
 			if err := pg.SetAgentLLMProfile(key, id); err != nil {
@@ -206,23 +222,88 @@ func writeLamplighterTiers(pg *db.DB, m *Manager, t lamplighterTiers) error {
 			}
 		}
 	}
-	if !t.Fallback {
-		return m.SetLLMPoolBindFallback(false)
+	switch {
+	case t.Fallback && !prev.Fallback:
+		if err := saveLamplighterPoolBefore(pg, m); err != nil {
+			return err
+		}
+		if err := m.SetLLMPoolEnabled(true); err != nil {
+			return err
+		}
+		if err := m.SetLLMPoolBindFallback(true); err != nil {
+			return err
+		}
+		return pg.SetActiveProfile(*t.Frontier)
+	case t.Fallback && !sameOptionalID(prev.Frontier, t.Frontier):
+		return pg.SetActiveProfile(*t.Frontier)
+	case !t.Fallback && prev.Fallback:
+		return restoreLamplighterPoolBefore(pg, m)
 	}
-	if err := m.SetLLMPoolEnabled(true); err != nil {
-		return err
-	}
-	if err := m.SetLLMPoolBindFallback(true); err != nil {
-		return err
-	}
-	return pg.SetActiveProfile(*t.Frontier)
+	return nil
 }
 
-// applyLamplighterTiers writes t, then rebuilds the cached providers the way
-// the agent and profile handlers do, so running tasks pick the change up on
-// their next round.
-func (s *Server) applyLamplighterTiers(pg *db.DB, t lamplighterTiers) error {
-	if err := writeLamplighterTiers(pg, s.m, t); err != nil {
+// settingLamplighterPoolBefore holds the failover state the fallback switch
+// found when it was turned on.
+const settingLamplighterPoolBefore = "lamplighter_tiers_pool_before"
+
+type lamplighterPoolBefore struct {
+	PoolEnabled      bool   `json:"pool_enabled"`
+	PoolBindFallback bool   `json:"pool_bind_fallback"`
+	ActiveProfileID  *int64 `json:"active_profile_id"`
+}
+
+func saveLamplighterPoolBefore(pg *db.DB, m *Manager) error {
+	before := lamplighterPoolBefore{PoolEnabled: m.LLMPoolEnabled(), PoolBindFallback: m.LLMPoolBindFallback()}
+	profiles, err := pg.ListProfiles()
+	if err != nil {
+		return err
+	}
+	for _, p := range profiles {
+		if p.IsDefault {
+			id := p.ID
+			before.ActiveProfileID = &id
+		}
+	}
+	raw, err := json.Marshal(before)
+	if err != nil {
+		return err
+	}
+	return pg.SetSetting(settingLamplighterPoolBefore, string(raw))
+}
+
+// restoreLamplighterPoolBefore puts back the failover state recorded when the
+// switch was turned on. With none recorded (a switch turned on before this
+// was added) it turns the bound-agent fallback off, as before.
+func restoreLamplighterPoolBefore(pg *db.DB, m *Manager) error {
+	raw, ok, err := pg.GetSetting(settingLamplighterPoolBefore)
+	if err != nil {
+		return err
+	}
+	var before lamplighterPoolBefore
+	if !ok || raw == "" || json.Unmarshal([]byte(raw), &before) != nil {
+		return m.SetLLMPoolBindFallback(false)
+	}
+	if err := m.SetLLMPoolBindFallback(before.PoolBindFallback); err != nil {
+		return err
+	}
+	if err := m.SetLLMPoolEnabled(before.PoolEnabled); err != nil {
+		return err
+	}
+	if before.ActiveProfileID != nil {
+		if p, err := pg.ProfileByID(*before.ActiveProfileID); err == nil && p != nil {
+			if err := pg.SetActiveProfile(*before.ActiveProfileID); err != nil {
+				return err
+			}
+		}
+	}
+	return pg.SetSetting(settingLamplighterPoolBefore, "")
+}
+
+// applyLamplighterTiers writes t over prev, then rebuilds the cached providers
+// the way the agent and profile handlers do, so running tasks pick the change
+// up on their next round.
+func (s *Server) applyLamplighterTiers(pg *db.DB, prev, t lamplighterTiers) error {
+	if err := writeLamplighterTiers(pg, s.m, prev, t); err != nil {
 		return err
 	}
 	s.invalidateProfileAgents()
@@ -266,11 +347,19 @@ func (s *Server) lamplighterPutTiers(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if err := saveLamplighterTiers(pg, t); err != nil {
+	prev, err := loadLamplighterTiers(pg)
+	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	if err := s.applyLamplighterTiers(pg, t); err != nil {
+	// The bindings and switches first, then the setting (audit A-13): a write
+	// that fails partway leaves the setting as it was, and the page shows
+	// which bindings differ from it.
+	if err := s.applyLamplighterTiers(pg, prev, t); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if err := saveLamplighterTiers(pg, t); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}

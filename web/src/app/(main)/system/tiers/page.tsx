@@ -20,6 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  type HostedTaskSpend,
   type LamplighterTiers,
   lamplighterApi,
   type ModelSourceResult,
@@ -40,7 +41,8 @@ const TIERS: { name: TierName; title: string; detail: string }[] = [
   {
     name: "strong",
     title: "Local, strong",
-    detail: "Workers and the retester: the bulk of the work. About 30B parameters at 4-bit, on this computer or Big Box.",
+    detail:
+      "Workers and the retester: the bulk of the work. The stronger local model: 9B now, about 30B later, on this computer or Big Box.",
   },
   {
     name: "fast",
@@ -58,11 +60,12 @@ function repeatText(limit: number): string {
   return limit > 0 ? String(limit) : "";
 }
 
+// Returns the repeat limit the field asks for, or null when the server would refuse it.
 function parseRepeat(text: string): number | null {
   const t = text.trim();
   if (t === "") return 0;
   const n = Number(t);
-  return Number.isInteger(n) ? n : null;
+  return Number.isInteger(n) && n >= 2 && n <= 1000 ? n : null;
 }
 
 // parseTokenCount reads a whole number of tokens, allowing 1,000,000 or 1_000_000.
@@ -98,6 +101,9 @@ export default function ModelTiersPage() {
   const [capSaved, setCapSaved] = React.useState<number | null>(null);
   const [capText, setCapText] = React.useState("");
   const [hostedFormats, setHostedFormats] = React.useState<string[]>([]);
+  const [hostedIDs, setHostedIDs] = React.useState<number[]>([]);
+  const [capTasks, setCapTasks] = React.useState<HostedTaskSpend[]>([]);
+  const [addedSaved, setAddedSaved] = React.useState("");
   const [savingCap, setSavingCap] = React.useState(false);
 
   const loadProfiles = React.useCallback(() => {
@@ -122,6 +128,7 @@ export default function ModelTiersPage() {
       .then((a) => {
         setFixed(a.fixed);
         setAddedText(a.added.join("\n"));
+        setAddedSaved(a.added.join("\n"));
       })
       .catch((e) => toast.error(`Failed to load model addresses: ${errorText(e)}`));
     lamplighterApi
@@ -130,6 +137,8 @@ export default function ModelTiersPage() {
         setCapSaved(c.tokens_per_task);
         setCapText(String(c.tokens_per_task));
         setHostedFormats(c.hosted_formats);
+        setHostedIDs(c.hosted_profile_ids ?? []);
+        setCapTasks(c.tasks ?? []);
       })
       .catch((e) => toast.error(`Failed to load the hosted-token cap: ${errorText(e)}`));
   }, [loadProfiles]);
@@ -141,7 +150,16 @@ export default function ModelTiersPage() {
   };
 
   function setTier(name: TierName, value: string) {
-    setDraft((d) => (d ? { ...d, [name]: value === NONE ? null : Number(value) } : d));
+    setDraft((d) => {
+      if (!d) return d;
+      const next = { ...d, [name]: value === NONE ? null : Number(value) };
+      // Both switches need a frontier profile; without one, Save would be refused.
+      if (name === "frontier" && next.frontier == null) {
+        next.fallback = false;
+        next.escalate = false;
+      }
+      return next;
+    });
   }
 
   function setRepeat(text: string) {
@@ -149,6 +167,8 @@ export default function ModelTiersPage() {
     const n = parseRepeat(text);
     if (n !== null) setDraft((d) => (d ? { ...d, repeat_limit: n } : d));
   }
+
+  const repeatInvalid = (draft?.repeat_limit ?? 0) >= 0 && parseRepeat(repeatField) === null;
 
   const repeatOn = (draft?.repeat_limit ?? 0) >= 0;
 
@@ -181,7 +201,13 @@ export default function ModelTiersPage() {
       setCapSaved(c.tokens_per_task);
       setCapText(String(c.tokens_per_task));
       setHostedFormats(c.hosted_formats);
-      toast.success(c.tokens_per_task === 0 ? "Hosted-token cap off" : `Hosted-token cap: ${formatTokens(c.tokens_per_task)} per task`);
+      setHostedIDs(c.hosted_profile_ids ?? []);
+      setCapTasks(c.tasks ?? []);
+      toast.success(
+        c.tokens_per_task === 0
+          ? "Hosted-token cap off"
+          : `Hosted-token cap: ${formatTokens(c.tokens_per_task)} per task`,
+      );
     } catch (e) {
       toast.error(`Failed to save the hosted-token cap: ${errorText(e)}`);
     } finally {
@@ -198,6 +224,7 @@ export default function ModelTiersPage() {
         .filter(Boolean);
       const a = await lamplighterApi.saveModelAddresses(lines);
       setAddedText(a.added.join("\n"));
+      setAddedSaved(a.added.join("\n"));
       toast.success("Addresses saved");
     } catch (e) {
       toast.error(`Failed to save addresses: ${errorText(e)}`);
@@ -240,7 +267,9 @@ export default function ModelTiersPage() {
       const made = (r.profiles ?? []).filter((p) => !p.existing);
       toast.success(
         `${made.length} profile(s) created` +
-          (made.length ? `: ${made.map((p) => `#${p.profile_id} ${p.context_window_k ? `${p.context_window_k}K` : "200K default"}`).join(", ")}` : ""),
+          (made.length
+            ? `: ${made.map((p) => `#${p.profile_id} ${p.context_window_k ? `${p.context_window_k}K` : "200K default"}`).join(", ")}`
+            : ""),
       );
       for (const p of made) if (p.note) toast.warning(`${p.model}: ${p.note}`);
       loadProfiles();
@@ -256,8 +285,9 @@ export default function ModelTiersPage() {
   const agents = view?.agents ?? [];
   const capParsed = parseTokenCount(capText);
   const capDirty = capSaved !== null && capParsed !== capSaved;
-  const hostedProfiles = profiles.filter((p) => hostedFormats.includes(p.format));
-  const localProfiles = profiles.filter((p) => !hostedFormats.includes(p.format));
+  const hostedProfiles = profiles.filter((p) => hostedIDs.includes(Number(p.id)));
+  const localProfiles = profiles.filter((p) => !hostedIDs.includes(Number(p.id)));
+  const addressesDirty = addedText.trim() !== addedSaved.trim();
   const profileList = (ps: LLMProfile[]) =>
     ps.length === 0 ? "none" : ps.map((p) => `${p.name} (#${p.id}, ${p.format})`).join("; ");
 
@@ -279,8 +309,9 @@ export default function ModelTiersPage() {
         <CardHeader>
           <CardTitle>Tiers</CardTitle>
           <CardDescription>
-            Failover {view?.pool_enabled ? "on" : "off"} · bound-agent fallback {view?.pool_bind_fallback ? "on" : "off"}{" "}
-            · active profile {profileName(view?.active_profile_id)}
+            {view
+              ? `Failover ${view.pool_enabled ? "on" : "off"} · bound-agent fallback ${view.pool_bind_fallback ? "on" : "off"} · active profile ${profileName(view.active_profile_id)}`
+              : "Loading…"}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
@@ -322,7 +353,11 @@ export default function ModelTiersPage() {
                           }
                         >
                           {a.name || a.key}
-                          {!a.exists ? " · not created yet" : a.matches_tier ? "" : ` · bound to ${profileName(a.bound_profile_id)}`}
+                          {!a.exists
+                            ? " · not created yet"
+                            : a.matches_tier
+                              ? ""
+                              : ` · bound to ${profileName(a.bound_profile_id)}`}
                         </Badge>
                       ))}
                   </div>
@@ -342,9 +377,10 @@ export default function ModelTiersPage() {
               <Label htmlFor="tier-fallback" className="flex flex-col items-start gap-1 font-normal">
                 <span className="font-medium">Fall back to the frontier tier</span>
                 <span className="text-muted-foreground text-xs">
-                  When a local tier&apos;s server fails, its calls go to the frontier profile. Turns on failover and its
-                  bound-agent fallback, and makes the frontier profile the active one, which agents outside the tiers
-                  also use.
+                  When a local tier&apos;s server fails, its calls go to the frontier profile first. Turns on failover
+                  and its bound-agent fallback, and makes the frontier profile the active one, which agents outside the
+                  tiers also use. Failover can then reach any profile not excluded from it, local or hosted, when the
+                  frontier fails too. Turning this off puts back the failover settings and active profile it found.
                 </span>
               </Label>
             </div>
@@ -387,13 +423,16 @@ export default function ModelTiersPage() {
                       type="number"
                       min={2}
                       max={1000}
+                      aria-invalid={repeatInvalid}
                       className="w-24"
                       value={repeatField}
                       placeholder={view ? String(view.repeat_limit_default) : ""}
                       onChange={(e) => setRepeat(e.target.value)}
                     />
                     <Label htmlFor="tier-repeat-limit" className="font-normal text-muted-foreground text-xs">
-                      calls in a row; empty is the default, {view?.repeat_limit_default}
+                      {repeatInvalid
+                        ? "Enter a whole number from 2 to 1000, or leave it empty for the default"
+                        : `calls in a row; empty is the default, ${view?.repeat_limit_default ?? ""}`}
                     </Label>
                   </div>
                 )}
@@ -402,7 +441,7 @@ export default function ModelTiersPage() {
           </div>
 
           <div>
-            <Button onClick={saveTiers} disabled={!draft || saving || !dirty}>
+            <Button onClick={saveTiers} disabled={!draft || saving || !dirty || repeatInvalid}>
               {saving ? "Saving…" : "Save tiers"}
             </Button>
           </div>
@@ -414,8 +453,9 @@ export default function ModelTiersPage() {
           <CardTitle>Hosted-token cap</CardTitle>
           <CardDescription>
             Hosted tokens per task: input plus output tokens of the calls served by profiles in the{" "}
-            {orList(hostedFormats) || "hosted"} format. Calls to ollama-format profiles, the local servers, are not
-            counted. {capSaved === 0 ? "Off." : capSaved ? `Now ${formatTokens(capSaved)} per task.` : ""}
+            {orList(hostedFormats) || "hosted"} format. Profiles in the ollama format, and any profile whose address is
+            this machine, a private network or a tailnet, are local and not counted.{" "}
+            {capSaved === 0 ? "Off." : capSaved ? `Now ${formatTokens(capSaved)} per task.` : ""}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -457,11 +497,44 @@ export default function ModelTiersPage() {
           <p className="text-muted-foreground text-xs">
             When a task reaches the cap, its calls to hosted profiles are refused, escalation included, and its activity
             records why. A failover chain skips its hosted profiles and tries its local ones. Calls to local profiles
-            continue, so queued local worker steps still run; a planner whose only profile is hosted stops planning.
-            The cap is checked before each call, so the call that crosses it is completed. Raising the cap lets the
-            task&apos;s next call through.
-            ARTEX_TASK_BUDGET_TOKENS is separate and counts every token, local ones too.
+            continue, so queued local worker steps still run; a planner whose only profile is hosted stops planning. The
+            cap is checked before each call, so the call that crosses it is completed. Raising the cap lets the
+            task&apos;s next call through. ARTEX_TASK_BUDGET_TOKENS is separate and counts every token, local ones too.
+            Reaching the cap also sends a message to every enabled notification channel.
           </p>
+          {capTasks.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <caption className="pb-1 text-left font-medium">Hosted tokens by task (newest first)</caption>
+                <thead>
+                  <tr className="text-left text-muted-foreground">
+                    <th className="py-1 pr-3 font-normal">Task</th>
+                    <th className="py-1 pr-3 font-normal">Status</th>
+                    <th className="py-1 pr-3 text-right font-normal">Hosted tokens</th>
+                    <th className="py-1 pr-3 text-right font-normal">Of the cap</th>
+                    <th className="py-1 text-right font-normal">Calls</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {capTasks.map((s) => (
+                    <tr key={s.task_id} className="border-t">
+                      <td className="py-1 pr-3">
+                        <a className="underline" href={`/function/tasks/detail?id=${encodeURIComponent(s.task_id)}`}>
+                          #{s.task_id} {s.name}
+                        </a>
+                      </td>
+                      <td className="py-1 pr-3">{s.status || "archived"}</td>
+                      <td className="py-1 pr-3 text-right font-mono tabular-nums">{formatTokens(s.tokens)}</td>
+                      <td className="py-1 pr-3 text-right font-mono tabular-nums">
+                        {capSaved ? `${Math.round((s.tokens / capSaved) * 100)}%` : "—"}
+                      </td>
+                      <td className="py-1 text-right font-mono tabular-nums">{formatTokens(s.calls)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -506,7 +579,11 @@ export default function ModelTiersPage() {
           </div>
 
           <div className="flex gap-2">
-            <Button onClick={findModels} disabled={finding}>
+            <Button
+              onClick={findModels}
+              disabled={finding || addressesDirty}
+              title={addressesDirty ? "Save the addresses first: Find models asks the saved list" : undefined}
+            >
               {finding ? <RefreshCw className="size-4 animate-spin" /> : <Search className="size-4" />}
               {finding ? "Asking…" : "Find models"}
             </Button>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/llmrec"
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/permission"
@@ -201,14 +203,14 @@ func TestRepeatGuardWaitToolsNotCounted(t *testing.T) {
 	}
 }
 
-// A limit of 0 is the guard off: nothing is refused and runs get the parent
-// context itself.
+// A limit of 0 is the guard off: nothing is refused and a run's context is
+// never cancelled by the guard (it only carries the served-profile note).
 func TestRepeatGuardOff(t *testing.T) {
 	inner := &innerHooksProbe{}
 	g := &lamplighterRepeat{inner: inner, limit: 0}
 	parent := context.Background()
-	if g.run(parent) != parent {
-		t.Fatal("with the guard off, a run must get the parent context")
+	if g.run(parent).Done() != nil || g.cancel != nil {
+		t.Fatal("with the guard off, a run's context must not be cancellable by the guard")
 	}
 	for i := 1; i <= 50; i++ {
 		if block, msg := repeatCall(g, "Bash", repeatCurl); block {
@@ -567,4 +569,35 @@ func TestRepeatGuardThenEscalation(t *testing.T) {
 	if _, ok := findActivity(acts, "text", "the escalated run on profile"); !ok {
 		t.Errorf("no note on the escalated run in %+v", acts)
 	}
+}
+
+// Audit A-3: the run's context reports which profiles served its calls, and a
+// new run starts a new list.
+func TestRepeatGuardServedProfiles(t *testing.T) {
+	g := &lamplighterRepeat{inner: &innerHooksProbe{}, limit: 3}
+	ctx := g.run(context.Background())
+	note, _ := ctx.Value(llmrec.ServedNoteKeyForTest()).(func(string))
+	if note == nil {
+		t.Fatal("the run's context carries no served-profile note")
+	}
+	note("local-9b")
+	note("claude")
+	note("claude")
+	if got := strings.Join(sortedStrings(g.servedProfiles()), ","); got != "claude,local-9b" {
+		t.Errorf("served = %s", got)
+	}
+	g.run(context.Background())
+	if got := g.servedProfiles(); len(got) != 0 {
+		t.Errorf("a new run kept the old list: %v", got)
+	}
+	var nilGuard *lamplighterRepeat
+	if nilGuard.servedProfiles() != nil {
+		t.Error("a nil guard reports profiles")
+	}
+}
+
+func sortedStrings(in []string) []string {
+	out := append([]string(nil), in...)
+	sort.Strings(out)
+	return out
 }

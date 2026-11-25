@@ -72,6 +72,19 @@ export interface CreatedProfile {
 export interface HostedCap {
   tokens_per_task: number;
   hosted_formats: string[];
+  // Profiles counted now: a hosted format at an address off this machine and off private networks.
+  hosted_profile_ids: number[];
+  // Tasks with hosted tokens, newest first.
+  tasks: HostedTaskSpend[];
+}
+
+export interface HostedTaskSpend {
+  task_id: string;
+  name: string;
+  status: string;
+  tokens: number;
+  calls: number;
+  last: string;
 }
 
 const json = (body: unknown) => ({
@@ -87,7 +100,10 @@ export const lamplighterApi = {
     http<ModelAddresses>("/lamplighter/model-addresses", { method: "PUT", ...json({ added }) }),
   findModels: () => http<{ results: ModelSourceResult[] }>("/lamplighter/find-models", { method: "POST" }),
   createProfiles: (items: { address: string; model: string }[]) =>
-    http<{ profiles: CreatedProfile[] | null }>("/lamplighter/find-models/profiles", { method: "POST", ...json({ items }) }),
+    http<{ profiles: CreatedProfile[] | null }>("/lamplighter/find-models/profiles", {
+      method: "POST",
+      ...json({ items }),
+    }),
   hostedCap: () => http<HostedCap>("/lamplighter/hosted-cap"),
   saveHostedCap: (tokensPerTask: number) =>
     http<HostedCap>("/lamplighter/hosted-cap", { method: "PUT", ...json({ tokens_per_task: tokensPerTask }) }),

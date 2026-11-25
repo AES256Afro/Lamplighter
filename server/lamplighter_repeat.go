@@ -41,6 +41,7 @@ import (
 
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/llmrec"
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
 )
@@ -75,6 +76,7 @@ type lamplighterRepeat struct {
 	streak   int                     // identical calls in a row, ending with last
 	reminded bool                    // this run has had the reminder
 	ended    bool                    // the guard ended this run
+	served   map[string]bool         // profiles that served this run's calls (llmrec.WithServedNote)
 }
 
 // lamplighterRepeatGuard builds the guard for one worker step, with the limit
@@ -100,6 +102,8 @@ func (g *lamplighterRepeat) run(ctx context.Context) context.Context {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.last, g.streak, g.reminded, g.ended = [sha256.Size]byte{}, 0, false, false
+	g.served = map[string]bool{}
+	ctx = llmrec.WithServedNote(ctx, g.noteServed)
 	if g.limit <= 0 {
 		g.cancel = nil
 		return ctx
@@ -259,4 +263,27 @@ func repeatShow(name string, input []byte) string {
 		s = string([]rune(s)[:160]) + "…"
 	}
 	return name + " " + s
+}
+
+// noteServed records that a profile served one of this run's calls.
+func (g *lamplighterRepeat) noteServed(profile string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.served != nil {
+		g.served[profile] = true
+	}
+}
+
+// servedProfiles lists the profiles that served the current run's calls.
+func (g *lamplighterRepeat) servedProfiles() []string {
+	if g == nil {
+		return nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := make([]string, 0, len(g.served))
+	for p := range g.served {
+		out = append(out, p)
+	}
+	return out
 }

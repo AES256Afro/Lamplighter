@@ -120,6 +120,8 @@ has "web/src/app/(main)/_components/sidebar/nav-user.tsx" 'await signOut();'
 has "web/src/app/(main)/_components/sidebar/account-switcher.tsx" 'await signOut();'
 has "web/src/app/(main)/system/notify/_components/channel-fields.ts" 'key: "allow_plaintext"'
 has extension/manifest.json '"optional_host_permissions"'
+# M5: fork correctness
+has llmrec/llmrec.go 'lamplighterNoteServed(ctx, r.prof)'
 
 # The lantern, by git blob hash. A changed hash means the file is no longer the
 # lantern (or was re-rendered on purpose: then update the hash here).
