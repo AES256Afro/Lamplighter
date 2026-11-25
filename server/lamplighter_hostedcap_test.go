@@ -62,7 +62,7 @@ func TestSplitPoolMembers(t *testing.T) {
 		{ID: 1, Format: "ollama"}, {ID: 4, Format: "anthropic"}, {ID: 2, Format: "ollama"},
 		{ID: 5, Format: "openai"}, {ID: 6, Format: "openai-responses"},
 	}
-	local, hosted := splitPoolMembers(members)
+	local, hosted := splitPoolMembers(nil, members)
 	ids := func(ms []*llmpool.Member) (out []int64) {
 		for _, m := range ms {
 			out = append(out, m.ID)
@@ -115,6 +115,9 @@ func newHostedCapFixture(t *testing.T) *hostedCapFixture {
 	stamp := time.Now().UnixNano()
 	f := &hostedCapFixture{m: m, hostedHits: hostedHits, localHit: localHits}
 	f.hostedName = fmt.Sprintf("hostedcap-hosted-%d", stamp)
+	// The fake hosted API listens on 127.0.0.1, which counts as local (audit E-3).
+	lamplighterHostedAddressesForTest[hostedSrv.URL+"/v1"] = true
+	t.Cleanup(func() { delete(lamplighterHostedAddressesForTest, hostedSrv.URL+"/v1") })
 	if f.hosted, err = pg.SaveProfile(&db.LLMProfile{Name: f.hostedName, Format: "openai", BaseURL: hostedSrv.URL + "/v1",
 		Model: "hosted-test", APIKey: "test-key", Streaming: false}); err != nil {
 		t.Fatal(err)
@@ -396,5 +399,35 @@ func TestLamplighterHostedCapAPI(t *testing.T) {
 	}
 	if n, err := loadHostedCap(f.m.pg); err != nil || n != 1_000_000 {
 		t.Fatalf("stored cap = %d %v", n, err)
+	}
+}
+
+// Audit E-3: an openai-format profile on this machine, a private network or a
+// tailnet is local, and its calls do not count against the cap.
+func TestLamplighterHostedProfile(t *testing.T) {
+	for _, c := range []struct {
+		format, base string
+		hosted       bool
+	}{
+		{"anthropic", "", true},
+		{"openai", "https://api.openai.com/v1", true},
+		{"openai", "https://openrouter.ai/api/v1", true},
+		{"openai", "http://localhost:1234/v1", false},
+		{"openai", "http://127.0.0.1:1234/v1", false},
+		{"openai", "http://host.docker.internal:1234/v1", false},
+		{"openai", "http://192.168.1.20:1234/v1", false},
+		{"openai", "http://10.0.0.5:8000/v1", false},
+		{"openai", "http://100.101.102.103:11434", false},
+		{"openai", "http://bigbox.tail1234.ts.net:11434", false},
+		{"openai", "http://bigbox:11434", false},
+		{"openai", "http://studio.local:1234/v1", false},
+		{"openai", "http://[::1]:1234/v1", false},
+		{"openai-responses", "https://api.example.com", true},
+		{"ollama", "https://api.example.com", false},
+		{"ollama", "", false},
+	} {
+		if got := lamplighterHostedProfile(c.format, c.base); got != c.hosted {
+			t.Errorf("%s at %q: hosted = %v, want %v", c.format, c.base, got, c.hosted)
+		}
 	}
 }

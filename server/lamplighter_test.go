@@ -235,22 +235,34 @@ func TestWriteLamplighterTiers(t *testing.T) {
 		_ = m.Close()
 	})
 
-	tiers := lamplighterTiers{Frontier: &frontier, Strong: &strong, Fast: &fast, Fallback: true, Escalate: true}
-	if err := writeLamplighterTiers(pg, m, tiers); err != nil {
-		t.Fatal(err)
+	// Start from unbound agents, as on a fresh install.
+	for _, k := range keys {
+		_ = pg.SetAgentLLMProfile(k, nil)
 	}
-	want := map[string]int64{"planner": frontier, "goals": frontier, "mainagent": frontier, "worker": strong,
-		db.FindingRetestAgentKey: strong, "reporter": fast}
-	for k, id := range want {
+	bound := func(k string) *int64 {
 		a, err := pg.GetAgentByKey(k)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if a == nil {
+			return nil
+		}
+		return a.LLMProfileID
+	}
+	exists := func(k string) bool { a, _ := pg.GetAgentByKey(k); return a != nil }
+
+	tiers := lamplighterTiers{Frontier: &frontier, Strong: &strong, Fast: &fast, Fallback: true, Escalate: true}
+	if err := writeLamplighterTiers(pg, m, lamplighterTiers{}, tiers); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int64{"planner": frontier, "goals": frontier, "mainagent": frontier, "worker": strong,
+		db.FindingRetestAgentKey: strong, "reporter": fast}
+	for k, id := range want {
+		if !exists(k) {
 			continue // seeded on demand; absent in a fresh test database
 		}
-		if a.LLMProfileID == nil || *a.LLMProfileID != id {
-			t.Errorf("%s bound to %v, want %d", k, a.LLMProfileID, id)
+		if b := bound(k); b == nil || *b != id {
+			t.Errorf("%s bound to %v, want %d", k, b, id)
 		}
 	}
 	if !m.LLMPoolEnabled() || !m.LLMPoolBindFallback() {
@@ -260,16 +272,56 @@ func TestWriteLamplighterTiers(t *testing.T) {
 		t.Error("fallback on, but the frontier profile is not the active one")
 	}
 
-	// A tier left empty unbinds its agents; fallback off turns the bound-agent
-	// fallback off and leaves the active profile alone.
-	if err := writeLamplighterTiers(pg, m, lamplighterTiers{Frontier: &frontier, Strong: &strong}); err != nil {
+	// Lamplighter (audit A-2): a binding made on System > Agents survives a save
+	// that does not change its tier, and a change of tier only moves the agents
+	// that were on the tier's previous profile.
+	if err := pg.SetAgentLLMProfile("goals", &fast); err != nil {
 		t.Fatal(err)
 	}
-	if a, _ := pg.GetAgentByKey("reporter"); a != nil && a.LLMProfileID != nil {
-		t.Errorf("reporter still bound to %d after the fast tier was cleared", *a.LLMProfileID)
+	if err := writeLamplighterTiers(pg, m, tiers, lamplighterTiers{Frontier: &frontier, Strong: &strong, Fast: &fast, Fallback: true, RepeatLimit: 5}); err != nil {
+		t.Fatal(err)
 	}
-	if m.LLMPoolBindFallback() {
-		t.Error("fallback off, but the bound-agent fallback is still on")
+	if b := bound("goals"); b == nil || *b != fast {
+		t.Errorf("a save that changed no tier moved goals to %v", b)
+	}
+	frontier2 := mk("frontier2")
+	t.Cleanup(func() {
+		_, _ = pg.Exec(`UPDATE llm_profiles SET is_default=false WHERE id=$1`, frontier2)
+		_ = pg.DeleteProfile(frontier2)
+	})
+	moved := lamplighterTiers{Frontier: &frontier2, Strong: &strong, Fast: &fast, Fallback: true}
+	if err := writeLamplighterTiers(pg, m, tiers, moved); err != nil {
+		t.Fatal(err)
+	}
+	if b := bound("planner"); b == nil || *b != frontier2 {
+		t.Errorf("planner bound to %v after the frontier tier changed, want %d", b, frontier2)
+	}
+	if b := bound("goals"); b == nil || *b != fast {
+		t.Errorf("goals, bound elsewhere, was moved to %v", b)
+	}
+	if p, _ := pg.ProfileByID(frontier2); p == nil || !p.IsDefault {
+		t.Error("the new frontier profile is not the active one")
+	}
+
+	// A tier left empty unbinds the agents that were on it; fallback off puts
+	// back the failover state found when it was turned on (audit A-1).
+	cleared := lamplighterTiers{Frontier: &frontier2, Strong: &strong}
+	if err := writeLamplighterTiers(pg, m, moved, cleared); err != nil {
+		t.Fatal(err)
+	}
+	if exists("reporter") {
+		if b := bound("reporter"); b != nil {
+			t.Errorf("reporter still bound to %d after the fast tier was cleared", *b)
+		}
+	}
+	if m.LLMPoolEnabled() != poolOn || m.LLMPoolBindFallback() != bindFallback {
+		t.Errorf("fallback off: pool %v, bound-agent fallback %v; want them back as %v, %v",
+			m.LLMPoolEnabled(), m.LLMPoolBindFallback(), poolOn, bindFallback)
+	}
+	if activeBefore != nil {
+		if p, _ := pg.ProfileByID(*activeBefore); p == nil || !p.IsDefault {
+			t.Errorf("fallback off: profile #%d is not the active one again", *activeBefore)
+		}
 	}
 
 	// The settings row round-trips.

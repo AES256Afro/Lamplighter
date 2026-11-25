@@ -346,6 +346,7 @@ func (r *Recorder) recordUsage(ctx context.Context, taskID string, expID int64, 
 	if sink, _ := ctx.Value(usageSinkContextKey{}).(func(llm.Usage)); sink != nil {
 		sink(usage)
 	}
+	lamplighterNoteServed(ctx, r.prof) // Lamplighter: escalation skips a step a hosted profile served
 	if r.pg == nil {
 		return
 	}

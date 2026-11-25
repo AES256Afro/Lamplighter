@@ -26,6 +26,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"sort"
+	"strings"
 
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
@@ -107,7 +109,11 @@ func (e *Engine) lamplighterEscalate(workCtx, taskCtx context.Context, t *Task, 
 		return reason, wrote, err
 	}
 	tiers, terr := loadLamplighterTiers(e.m.pg)
-	if terr != nil || !tiers.Escalate {
+	if terr != nil {
+		log.Printf("[lamplighter] task %s intent #%d: cannot read the tiers, not escalating: %v", t.ID, intent.ID, terr)
+		return reason, wrote, err
+	}
+	if !tiers.Escalate {
 		return reason, wrote, err
 	}
 	var workerProfile *int64
@@ -123,6 +129,21 @@ func (e *Engine) lamplighterEscalate(workCtx, taskCtx context.Context, t *Task, 
 	}
 	if p, perr := e.m.pg.ProfileByID(frontier); perr != nil || p == nil {
 		log.Printf("[lamplighter] task %s intent #%d: frontier profile #%d is missing; not escalating", t.ID, intent.ID, frontier)
+		return reason, wrote, err
+	}
+	// Audit A-3: with fallback on, the failover pool may already have run this
+	// step on a hosted profile; rerunning it there pays for it twice.
+	if hosted := servedByHosted(e.m.pg, repeat.servedProfiles()); len(hosted) > 0 {
+		note := fmt.Sprintf("Lamplighter: not escalated to the frontier tier (profile #%d): %s, but hosted profile %s already served this step.",
+			frontier, why, strings.Join(hosted, ", "))
+		meta, _ := json.Marshal(map[string]any{
+			"lamplighter":         "escalation_served_hosted",
+			"local_profile_id":    *workerProfile,
+			"frontier_profile_id": frontier,
+			"served_by":           hosted,
+		})
+		emit(db.Activity{Kind: "text", Summary: note, Detail: note, Metadata: meta})
+		log.Printf("[lamplighter] task %s intent #%d (%s): %s", t.ID, intent.ID, name, note)
 		return reason, wrote, err
 	}
 	// Hosted-token cap (lamplighter_hostedcap.go): a frontier profile that is
@@ -189,4 +210,25 @@ func errString(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// servedByHosted returns, sorted, the names among served that are hosted
+// profiles now (lamplighterHostedProfile). A database error counts none.
+func servedByHosted(pg *db.DB, served []string) []string {
+	if len(served) == 0 {
+		return nil
+	}
+	hosted, err := hostedProfileNames(pg)
+	if err != nil {
+		log.Printf("[lamplighter] cannot read the profiles to check who served a step: %v", err)
+		return nil
+	}
+	var out []string
+	for _, p := range served {
+		if hosted[p] {
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

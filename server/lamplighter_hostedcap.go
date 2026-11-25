@@ -52,18 +52,49 @@ func hostedFormat(format string) bool {
 	return false
 }
 
-// hostedSpendSQL sums a task's llm_usage rows served by profiles that are in a
-// hosted format now. Profile names are unique (llm_profiles.name UNIQUE).
-var hostedSpendSQL = `SELECT COALESCE(SUM(input_tokens + output_tokens), 0), COUNT(*)
+// hostedSpendSQL sums a task's llm_usage rows served by the named profiles.
+// Profile names are unique (llm_profiles.name UNIQUE).
+const hostedSpendSQL = `SELECT COALESCE(SUM(input_tokens + output_tokens), 0), COUNT(*)
 FROM llm_usage
-WHERE task_id = $1
-  AND profile_name IN (SELECT name FROM llm_profiles WHERE format IN ('` + strings.Join(hostedFormats, "', '") + `'))`
+WHERE task_id = $1 AND profile_name = ANY($2)`
 
 // hostedSpend returns the task's hosted tokens (input plus output) and the
 // number of calls they came from.
 func hostedSpend(pg *db.DB, taskID string) (tokens, calls int64, err error) {
-	err = pg.QueryRow(hostedSpendSQL, taskID).Scan(&tokens, &calls)
+	names, err := hostedProfileNames(pg)
+	if err != nil || len(names) == 0 {
+		return 0, 0, err
+	}
+	err = pg.QueryRow(hostedSpendSQL, taskID, mapKeys(names)).Scan(&tokens, &calls)
 	return tokens, calls, err
+}
+
+// hostedProfileNames returns the names of the profiles that are hosted now.
+func hostedProfileNames(pg *db.DB) (map[string]bool, error) {
+	rows, err := pg.Query(`SELECT name, format, COALESCE(base_url, '') FROM llm_profiles`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var name, format, base string
+		if err := rows.Scan(&name, &format, &base); err != nil {
+			return nil, err
+		}
+		if lamplighterHostedProfile(format, base) {
+			out[name] = true
+		}
+	}
+	return out, rows.Err()
+}
+
+func mapKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
 }
 
 func loadHostedCap(pg *db.DB) (int64, error) {
@@ -102,14 +133,16 @@ func checkHostedCap(pg *db.DB, taskID string) (hostedCapCheck, error) {
 	return c, err
 }
 
-// profileFormat returns a profile's name and format without reading its key.
-// ok is false when the profile does not exist.
-func profileFormat(pg *db.DB, id int64) (name, format string, ok bool, err error) {
-	err = pg.QueryRow(`SELECT name, format FROM llm_profiles WHERE id = $1`, id).Scan(&name, &format)
+// profileHosted returns a profile's name and whether it is hosted
+// (lamplighterHostedProfile), without reading its key. ok is false when the
+// profile does not exist.
+func profileHosted(pg *db.DB, id int64) (name string, hosted, ok bool, err error) {
+	var format, base string
+	err = pg.QueryRow(`SELECT name, format, COALESCE(base_url, '') FROM llm_profiles WHERE id = $1`, id).Scan(&name, &format, &base)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", false, nil
+		return "", false, false, nil
 	}
-	return name, format, err == nil, err
+	return name, err == nil && lamplighterHostedProfile(format, base), err == nil, err
 }
 
 // hostedCapFor reports whether a call by taskID on profile id must be refused:
@@ -119,8 +152,8 @@ func hostedCapFor(pg *db.DB, taskID string, id int64) (check hostedCapCheck, ref
 	if check.Cap, err = loadHostedCap(pg); err != nil || check.Cap == 0 {
 		return check, false, err
 	}
-	_, format, ok, err := profileFormat(pg, id)
-	if err != nil || !ok || !hostedFormat(format) {
+	_, hosted, ok, err := profileHosted(pg, id)
+	if err != nil || !ok || !hosted {
 		return check, false, err
 	}
 	if check.Tokens, check.Calls, err = hostedSpend(pg, taskID); err != nil {
@@ -167,7 +200,7 @@ func (r *taskLLMRuntime) lamplighterHostedGate(sel taskLLMSelection, err error) 
 	}
 
 	if pool, ok := sel.provider.(*llmpool.Pool); ok {
-		local, hosted := splitPoolMembers(pool.Members())
+		local, hosted := splitPoolMembers(pg, pool.Members())
 		if len(hosted) == 0 {
 			return sel, nil
 		}
@@ -192,12 +225,12 @@ func (r *taskLLMRuntime) lamplighterHostedGate(sel taskLLMSelection, err error) 
 	if id == 0 {
 		return sel, nil // no profile: an environment-only configuration
 	}
-	name, format, ok, ferr := profileFormat(pg, id)
+	name, isHosted, ok, ferr := profileHosted(pg, id)
 	if ferr != nil {
 		log.Printf("[lamplighter] task %s: cannot read profile #%d, call allowed: %v", r.taskID, id, ferr)
 		return sel, nil
 	}
-	if !ok || !hostedFormat(format) {
+	if !ok || !isHosted {
 		return sel, nil
 	}
 	check, ok := r.hostedCheck(pg)
@@ -225,9 +258,20 @@ func (r *taskLLMRuntime) refuseHosted(check hostedCapCheck, profile string) erro
 	return &taskLLMError{taskID: r.taskID, cause: cause}
 }
 
-func splitPoolMembers(members []*llmpool.Member) (local, hosted []*llmpool.Member) {
+// splitPoolMembers sorts a pool's members by lamplighterHostedProfile. A member
+// whose profile cannot be read is judged by its format alone.
+func splitPoolMembers(pg *db.DB, members []*llmpool.Member) (local, hosted []*llmpool.Member) {
+	var names map[string]bool
+	err := errors.New("no database")
+	if pg != nil {
+		names, err = hostedProfileNames(pg)
+	}
 	for _, m := range members {
-		if hostedFormat(m.Format) {
+		isHosted := hostedFormat(m.Format)
+		if err == nil {
+			isHosted = names[m.Name]
+		}
+		if isHosted {
 			hosted = append(hosted, m)
 		} else {
 			local = append(local, m)
@@ -267,6 +311,7 @@ func (r *taskLLMRuntime) noteHostedCap(t *Task, check hostedCapCheck) {
 	})
 	r.s.engine.emitActivity(t, db.Activity{Worker: "system", Kind: "text", Summary: summary, Detail: detail, Metadata: meta})
 	log.Printf("[lamplighter] task %s: %s", r.taskID, summary)
+	go r.s.lamplighterAlertHostedCap(r.taskID, check) // audit A-19
 }
 
 // groupDigits writes n with commas between thousands: 1314427 -> 1,314,427.
@@ -293,6 +338,11 @@ func groupDigits(n int64) string {
 type hostedCapView struct {
 	TokensPerTask int64    `json:"tokens_per_task"`
 	HostedFormats []string `json:"hosted_formats"`
+	// HostedProfileIDs are the profiles counted now: a hosted format and an
+	// address that is not on this machine or a private network.
+	HostedProfileIDs []int64 `json:"hosted_profile_ids"`
+	// Tasks are the tasks with hosted tokens, newest first (audit E-36).
+	Tasks []hostedTaskSpend `json:"tasks"`
 }
 
 func (s *Server) lamplighterGetHostedCap(w http.ResponseWriter, r *http.Request) {
@@ -305,7 +355,12 @@ func (s *Server) lamplighterGetHostedCap(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, hostedCapView{TokensPerTask: n, HostedFormats: hostedFormats})
+	v, err := lamplighterHostedCapView(pg, n)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, v)
 }
 
 func (s *Server) lamplighterPutHostedCap(w http.ResponseWriter, r *http.Request) {
@@ -328,5 +383,10 @@ func (s *Server) lamplighterPutHostedCap(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, hostedCapView{TokensPerTask: *v.TokensPerTask, HostedFormats: hostedFormats})
+	out, err := lamplighterHostedCapView(pg, *v.TokensPerTask)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, out)
 }

@@ -78,6 +78,7 @@ and renaming them would conflict on every merge:
 | M4 | `web/src/app/(main)/_components/sidebar/nav-user.tsx`, `account-switcher.tsx` | Sign out calls `signOut()` from `@/lamplighter/sessions`; the user menu gains Extension token and Sign out everywhere | Audit B-4, E-37 |
 | M4 | `web/src/app/(main)/system/notify/_components/channel-fields.ts` | The email channel's `allow_plaintext` switch (Allow unencrypted), plain text like the fork's other strings | Audit D-23 |
 | M4 | `extension/manifest.json`, `extension/popup.html`, `extension/popup.js` | `optional_host_permissions` instead of `host_permissions: <all_urls>`; Save asks for the Lamplighter address only; the Token field points to the menu's Extension token | Audit E-12 |
+| M5 | `llmrec/llmrec.go` | `recordUsage` calls `lamplighterNoteServed(ctx, r.prof)` after the usage sink | Escalation (audit A-3) learns which profiles served a worker run, so a step the failover pool already ran on a hosted profile is not run there again |
 
 Strings Lamplighter changes are plain text, not `t()` calls. The page is English only (patch 7), and
 `npm run test:i18n` requires every `t()` key to exist in `tr.json` and `zh-CN.json`, which stay as
@@ -132,6 +133,8 @@ Upstream never edits these, so they never conflict.
 | `traffic/lamplighter_socks5.go`, `traffic/lamplighter_socks5_test.go` | M4: the SOCKS5 handshake for clients off this machine (`LAMPLIGHTER_SOCKS5_PASSWORD`) |
 | `notify/lamplighter_email.go`, `notify/lamplighter_email_test.go` | M4: when an email may go out unencrypted |
 | `web/src/lamplighter/sessions.ts`, `web/src/lamplighter/extension-token-dialog.tsx` | M4: sign out on the server, sign out everywhere, and the extension token dialog |
+| `llmrec/lamplighter_served.go` | M5: `WithServedNote`, the per-run note of the profiles that served its calls |
+| `server/lamplighter_hostedcap_more.go` | M5: which profiles are hosted (format and address), the per-task hosted spend for the page, and the cap alert to the notification channels |
 | `web/src/lamplighter/api.ts`, `web/src/lamplighter/nav.ts` | Phase 1: API client (tiers, Find models, hosted-token cap) and the menu entry |
 | `web/src/app/(main)/system/tiers/page.tsx` | Phase 1: the Model tiers page, with the hosted-token cap, Find models and the repeat limit |
 | `boxpilot/lamplighter.yaml` | Phase 2: the BoxPilot private app `private-lamplighter` that runs Lamplighter on Big Box (Big Box, below) |
@@ -243,20 +246,32 @@ Saving binds:
 | Local, fast | `reporter` |
 
 These are the same bindings System > Agents edits (`agents.llm_profile_id`), so ARTEX's order at
-run time is unchanged: agent binding, then the task's chain, then the active profile. A tier set to
-none unbinds its agents. Side questions choose a profile per question and have no binding.
+run time is unchanged: agent binding, then the task's chain, then the active profile. Side
+questions choose a profile per question and have no binding.
+
+A save moves only what changed (M5). A tier whose profile changed rebinds its agents that were
+unbound or on the tier's previous profile; an agent bound to another profile on System > Agents
+keeps it, and the page marks it "bound to …". A tier set to none unbinds the agents that were on
+it. A tier that did not change binds only its unbound agents, so changing a switch or the repeat
+limit moves no binding.
 
 - **Fallback** turns on ARTEX's failover pool and its bound-agent fallback
   (`llm_pool_enabled`, `llm_pool_bind_fallback`) and makes the frontier profile the active one.
-  ARTEX's pool then tries the active profile first when a bound profile fails. Agents outside the
-  tiers (`auto`, `pentest`, custom ones) follow the active profile, so they use the frontier too.
+  ARTEX's pool then tries the active profile first when a bound profile fails, and after it every
+  profile not marked "exclude from failover", local or hosted. Agents outside the tiers (`auto`,
+  `pentest`, custom ones) follow the active profile, so they use the frontier too. Turning it on
+  records the failover settings and active profile it found (setting
+  `lamplighter_tiers_pool_before`); turning it off puts them back.
 - **Escalation**: when a worker step ends with no fact, asset or finding written, the worker is
   bound to a local tier's profile, and the run was not paused, cancelled, stopped by the planner,
   settled by a timeout or driven by a human message, the step runs once more with every call pinned
   to the frontier profile. The step gets two activity notes: why it escalated, and what the
   escalated run wrote back. The rerun resumes the step's transcript (ARTEX resumes a re-run
   intent), compacted to the local profile's context window, so the frontier model sees what was
-  tried.
+  tried. A step whose calls a hosted profile already served (the pool fell back to it) is not
+  escalated; its activity says so. The recorder reports each call's profile to the run
+  (`llmrec.WithServedNote`). The escalated run still takes its streaming switch and output cap from
+  the worker's local profile.
 - **Repeat guard** (on by default): within one worker run, the guard counts identical tool calls in
   a row, meaning the same tool with the same input, compared as JSON with its keys sorted. With the
   default limit, 8, calls 1 to 8 run and call 9 is refused with a reminder to change course or write
@@ -301,10 +316,13 @@ default 8, hosted cap 1,000,000 tokens per task.
 
 System > Model tiers sets **hosted tokens per task**; 0 turns it off. It is stored in the settings
 row `lamplighter_hosted_tokens_per_task` and read before every call, so a change applies to the
-next call of every running task. It counts only calls served by profiles in the `anthropic`,
-`openai` and `openai-responses` formats. Calls to `ollama`-format profiles (LM Studio, Ollama and
-other local servers) are neither counted nor refused. The format decides, not the address: an
-`openai`-format profile pointed at a local server counts as hosted.
+next call of every running task. It counts only calls served by hosted profiles: those in the
+`anthropic`, `openai` and `openai-responses` formats whose address is not this machine, a private
+network (10/8, 172.16/12, 192.168/16, fc00::/7), a tailnet (100.64/10, `*.ts.net`) or a local
+name (`localhost`, `host.docker.internal`, `*.local`, `*.lan`, a name without dots). Calls to
+`ollama`-format profiles, and to an `openai`-format profile pointed at LM Studio on this machine,
+are neither counted nor refused (M5). The page lists the hosted tokens of the 20 most recent tasks
+that used any, and reaching the cap sends a message to every enabled notification channel.
 
 - **Counting.** A task's hosted tokens are the input plus output tokens of its `llm_usage` rows
   whose `profile_name` is a profile now in a hosted format, over every agent lane. Input plus
