@@ -1,0 +1,78 @@
+name: lamplighter-ci
+
+# Lamplighter's own checks, beside ARTEX's ci.yml (audit milestone M6). This
+# file is Lamplighter's, so an upstream merge never conflicts on it.
+#
+# - hooks: every hook into ARTEX's files is still in place
+#   (scripts/lamplighter-hooks.sh), and the compose helper's tests.
+# - shell: shellcheck on every tracked shell script. ARTEX's ci.yml checks a
+#   fixed list that leaves out build.sh, dev.sh and Lamplighter's scripts.
+# - web: the tamper-hooks unit tests (ci.yml runs the other web suites, not
+#   this one), and Biome's errors in the files a pull request changes. The
+#   whole tree still has errors ARTEX left; this keeps new ones out. An
+#   upstream-merge branch is skipped: it changes ARTEX's files wholesale.
+# - docker: Docker's build checks on both Dockerfiles, without building. The
+#   full build runs in lamplighter-image.yml.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  hooks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: bash scripts/lamplighter-hooks.sh
+      - run: bash scripts/test-lamplighter-compose.sh
+
+  shell:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # shellcheck is preinstalled on the ubuntu runners.
+      - run: git ls-files -z '*.sh' | xargs -0 shellcheck -S warning
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run test:tamper-hooks
+      - name: Biome errors in changed files
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'lamplighter/upstream-')
+        env:
+          BASE: ${{ github.base_ref }}
+        run: npx biome lint --changed --since="origin/$BASE" --diagnostic-level=error --no-errors-on-unmatched
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: docker buildx build --check -f Dockerfile .
+      - run: docker buildx build --check -f Dockerfile.lamplighter --build-arg ARTEX_IMAGE=artex:local .

@@ -79,6 +79,8 @@ and renaming them would conflict on every merge:
 | M4 | `web/src/app/(main)/system/notify/_components/channel-fields.ts` | The email channel's `allow_plaintext` switch (Allow unencrypted), plain text like the fork's other strings | Audit D-23 |
 | M4 | `extension/manifest.json`, `extension/popup.html`, `extension/popup.js` | `optional_host_permissions` instead of `host_permissions: <all_urls>`; Save asks for the Lamplighter address only; the Token field points to the menu's Extension token | Audit E-12 |
 | M5 | `llmrec/llmrec.go` | `recordUsage` calls `lamplighterNoteServed(ctx, r.prof)` after the usage sink | Escalation (audit A-3) learns which profiles served a worker run, so a step the failover pool already ran on a hosted profile is not run there again |
+| M6 | `.github/workflows/ci.yml` | `permissions: contents: read` at the top | Audit B-9: ARTEX's CI had no permissions block, so its jobs got the repository's default token. Its actions stay pinned by tag; Lamplighter's own workflows pin every action by commit |
+| M6 | `.gitattributes` | `web/src/components/exploration-graph.tsx diff` | Audit E-14: the file holds literal NUL bytes, so git showed it as binary in diffs, logs and blame. Merges still treat it as binary, so the fork never edits the file and upstream changes to it merge cleanly; the NUL bytes are for ARTEX to replace |
 
 Strings Lamplighter changes are plain text, not `t()` calls. The page is English only (patch 7), and
 `npm run test:i18n` requires every `t()` key to exist in `tr.json` and `zh-CN.json`, which stay as
@@ -89,7 +91,7 @@ ARTEX ships them.
 Each merge of `upstream/main` goes through a pull request so CI runs on it first. The
 `lamplighter-upstream` workflow prepares it every Monday: it merges, runs `scripts/lamplighter-hooks.sh`
 and `scripts/verify.sh`, and opens a pull request, or an issue when the merge has conflicts or no
-token is set. A clean merge can still break a hook (on 2026-11-23 upstream's new `logo.webp` merged
+token is set. The job that holds the token never runs the merged code. A clean merge can still break a hook (on 2026-11-23 upstream's new `logo.webp` merged
 cleanly with ARTEX's logo in it), so read the hook check's result before merging.
 
 | Date | Upstream | Commits | Conflicts and how they were resolved |
@@ -105,10 +107,11 @@ Upstream never edits these, so they never conflict.
 | `docs/LAMPLIGHTER.md` | This file |
 | `docs/LAMPLIGHTER-PLAN.md` | The fork plan, approved 2026-11-22 |
 | `web/src/lamplighter/notify-kinds.ts` | The notifier kinds the page hides (patch 6) |
-| `Dockerfile.lamplighter` | Patch 11: ARTEX's image plus naabu 2.7.0, tlsx 1.4.0, gau 2.2.4, Opengrep 1.33.1, testssl.sh 3.2.5, Impacket 0.13.1 and NetExec 1.5.1, each pinned by SHA-256 or commit. A HEALTHCHECK on `GET /api/ready`, which BoxPilot waits for (Big Box, below) |
+| `Dockerfile.lamplighter` | Patch 11: ARTEX's image plus naabu 2.7.0, tlsx 1.4.0, gau 2.2.4, Opengrep 1.33.1, testssl.sh 3.2.5, Impacket 0.13.1 and NetExec 1.5.1. The downloaded tools are pinned by SHA-256 and NetExec by commit; Impacket and NetExec's Python dependencies are pinned by version only, without hashes (audit A-16). Base images are pinned by digest (M6). A HEALTHCHECK on `GET /api/ready`, which BoxPilot waits for (Big Box, below) |
 | `docker-compose.lamplighter.yml` | Patch 11: builds ARTEX's image (service `artex-image`, scale 0) and runs `lamplighter:local` as the `artex` service |
 | `scripts/lamplighter-hooks.sh` | Checks every hook in the table above by a marker string, that each logo and icon file is still the lantern (git blob hash) and that no new logo-like file or `alt="ARTEX"` has appeared. Run it after every upstream merge; update it with the table |
-| `.github/workflows/lamplighter-upstream.yml` | Weekly (Mondays 06:17 UTC, or by hand): merges `upstream/main` into `lamplighter/upstream-<date>`, runs the hook check and `scripts/verify.sh` with PostgreSQL, then opens a pull request (with the `LAMPLIGHTER_UPSTREAM_TOKEN` secret) or an issue |
+| `.github/workflows/lamplighter-upstream.yml` | Weekly (Mondays 06:17 UTC, or by hand): merges `upstream/main` into `lamplighter/upstream-<date>`, runs the hook check and `scripts/verify.sh` with PostgreSQL, then opens a pull request (with the `LAMPLIGHTER_UPSTREAM_TOKEN` secret) or an issue. Three jobs (M6, audit A-15): `merge` hands the merge on as a git bundle, `verify` runs upstream's code with no secret, and `publish` pushes the bundle's branch with the token and runs nothing from the repository |
+| `.github/workflows/lamplighter-ci.yml` | M6: on every pull request and push to `main`, the hook check and `scripts/test-lamplighter-compose.sh`, shellcheck on every tracked `*.sh`, the web `test:tamper-hooks` suite, Biome's errors in the files a pull request changes (not on upstream-merge branches), and Docker's build checks on both Dockerfiles |
 | `server/lamplighter_tiers.go` | Phase 1: tier settings, the bindings a save writes, the fallback switches, the repeat limit, `GET/PUT /api/lamplighter/tiers`, and the route hook (which also registers the hosted-cap routes) |
 | `server/lamplighter_escalate.go` | Phase 1: the escalation rule (`decideEscalation`), the per-run override and the engine step, which does not escalate to a hosted frontier profile once the task has reached the hosted-token cap |
 | `server/lamplighter_repeat.go` | Phase 1: the repeat guard |
