@@ -1,4 +1,5 @@
-// Lamplighter's API calls: model tiers, Find models and the hosted-token cap (server/lamplighter_*.go).
+// Lamplighter's API calls: model tiers, Find models, the hosted-token cap and the Porchlight scope
+// import (server/lamplighter_*.go).
 // Uses ARTEX's authenticated fetch helper, so errors and sign-in behave the same.
 import { http } from "@/lib/api";
 
@@ -74,6 +75,49 @@ export interface HostedCap {
   hosted_formats: string[];
 }
 
+// Porchlight scope import (server/lamplighter_porchlight.go).
+export interface PorchlightKept {
+  name: string;
+  type: string;
+  company_id: number;
+  company_name: string;
+}
+
+export interface PorchlightImportResult {
+  company_id: number;
+  company_name: string;
+  company_created: boolean;
+  domains: number;
+  hosts: number;
+  scope_added: number;
+  scope_existing: number;
+  root_domains: number;
+  subdomains: number;
+  kept: PorchlightKept[];
+}
+
+export interface PorchlightImportResponse {
+  result: PorchlightImportResult;
+  exported_at: string;
+  stale: { domain: string; verified_at: string; days_since_verified: number }[];
+}
+
+export interface PorchlightDomain {
+  asset_id: number;
+  domain: string;
+  company_id: number | null;
+  company_name: string;
+  verified_at: string;
+  days_since_verified: number;
+  stale: boolean; // verified more than stale_after_days ago
+  hosts: number; // hosts under it in the last file imported
+  exported_at: string;
+  imported_at: string;
+}
+
+// The file the owner picked is sent byte for byte; the server reads at most 1 MiB.
+export const PORCHLIGHT_MAX_BYTES = 1 << 20;
+
 const json = (body: unknown) => ({
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
@@ -87,8 +131,18 @@ export const lamplighterApi = {
     http<ModelAddresses>("/lamplighter/model-addresses", { method: "PUT", ...json({ added }) }),
   findModels: () => http<{ results: ModelSourceResult[] }>("/lamplighter/find-models", { method: "POST" }),
   createProfiles: (items: { address: string; model: string }[]) =>
-    http<{ profiles: CreatedProfile[] | null }>("/lamplighter/find-models/profiles", { method: "POST", ...json({ items }) }),
+    http<{ profiles: CreatedProfile[] | null }>("/lamplighter/find-models/profiles", {
+      method: "POST",
+      ...json({ items }),
+    }),
   hostedCap: () => http<HostedCap>("/lamplighter/hosted-cap"),
   saveHostedCap: (tokensPerTask: number) =>
     http<HostedCap>("/lamplighter/hosted-cap", { method: "PUT", ...json({ tokens_per_task: tokensPerTask }) }),
+  porchlightDomains: () =>
+    http<{ domains: PorchlightDomain[] | null; stale_after_days: number }>("/lamplighter/porchlight/domains"),
+  // company: an existing company's id, or the name of a company to create.
+  porchlightImport: (company: { id: number } | { name: string }, file: Blob) => {
+    const q = "id" in company ? `company_id=${company.id}` : `company_name=${encodeURIComponent(company.name)}`;
+    return http<PorchlightImportResponse>(`/lamplighter/porchlight/import?${q}`, { method: "POST", body: file });
+  },
 };
