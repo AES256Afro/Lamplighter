@@ -3,3 +3,7 @@
 scripts/poc/ export-ignore
 skills/edr-bypass-re/ export-ignore
 skills/php2shell/ export-ignore
+# Lamplighter (audit E-14): this file holds literal NUL bytes, so git calls it binary. Show its
+# diffs and blame as text. Merges stay binary; the fork never edits this file, so an upstream
+# change still merges cleanly.
+web/src/components/exploration-graph.tsx diff

@@ -27,6 +27,21 @@ has() {
   fi
 }
 
+# count FILE STRING N: FILE contains STRING exactly N times (one per line).
+count() {
+  local got
+  if [ ! -f "$1" ]; then
+    fail "$1: file missing (wanted $3 of: $2)"
+    return
+  fi
+  got=$(grep -cF -- "$2" "$1")
+  if [ "$got" = "$3" ]; then
+    pass "$1: $3 x $2"
+  else
+    fail "$1: $got x $2, want $3"
+  fi
+}
+
 # Patch 1
 has web/src/config/app-config.ts 'name: "Lamplighter"'
 has web/src/config/app-config.ts 'title: "Lamplighter — Autonomous Penetration Testing Console"'
@@ -72,7 +87,12 @@ has server/task_llm.go 'r.lamplighterOverride(ctx, sel)'
 has server/task_llm.go 'r.lamplighterHostedGate(r.currentFor(ctx))'
 has server/engine.go 'e.lamplighterEscalate('
 has server/engine.go 'repeat := e.lamplighterRepeatGuard(t.Guard.Hooks(), label, taskEmit)'
-has server/engine.go 'repeat.run(workCtx)'
+# Every worker run goes through the guard: the steering hooks wrap it, the
+# four Execute/ExecuteWithMessage calls take its context, and escalation is
+# handed the guard (audit A-12).
+has server/engine.go 'inner:  repeat,'
+count server/engine.go '(repeat.run(workCtx), name, wTaskID' 4
+has server/engine.go 'reason, wrote, err, taskEmit, repeat,'
 has web/src/navigation/sidebar/sidebar-items.ts '...lamplighterSystemItems'
 # Connection test offers the model no tools
 has agent/provider.go 'DisableBackgroundTasks: true,'
@@ -122,6 +142,9 @@ has "web/src/app/(main)/system/notify/_components/channel-fields.ts" 'key: "allo
 has extension/manifest.json '"optional_host_permissions"'
 # M5: fork correctness
 has llmrec/llmrec.go 'lamplighterNoteServed(ctx, r.prof)'
+# M6: merge safety and supply chain
+has .github/workflows/ci.yml '# Lamplighter (audit B-9): every job reads only.'
+has .gitattributes 'web/src/components/exploration-graph.tsx diff'
 
 # The lantern, by git blob hash. A changed hash means the file is no longer the
 # lantern (or was re-rendered on purpose: then update the hash here).

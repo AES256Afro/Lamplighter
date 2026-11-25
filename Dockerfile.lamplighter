@@ -26,7 +26,9 @@
 ARG ARTEX_IMAGE=artex:local
 
 # ------------------------------------------------------- third-party tools ---
-FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS tools
+# Base images are pinned by digest (audit B-2): the tag is kept for reading; the
+# digest is what is pulled. Move both together.
+FROM --platform=$BUILDPLATFORM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS tools
 ARG TARGETARCH
 ARG NAABU_VERSION=v2.7.0
 ARG NAABU_SHA256_AMD64=0cc77c0ca32d2f519ffbaa7665bb0e7c88c40753ab22f03551d453a1a823e9f0
@@ -101,9 +103,9 @@ RUN set -eux; \
 # image (./Dockerfile), so the venv's interpreter path and ABI match, and a
 # change to ARTEX's code does not rebuild NetExec. If ARTEX moves its runtime to
 # another Python, change this FROM with it.
-FROM rust:1.91.1-slim-bookworm AS rust
+FROM rust:1.91.1-slim-bookworm@sha256:8514999d4786ef12efe89239e86b3d0a021b94b9d35108c8efe6c79ca7dc1a65 AS rust
 
-FROM python:3.12-slim-bookworm AS netexec
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS netexec
 COPY --from=rust /usr/local/cargo /usr/local/cargo
 COPY --from=rust /usr/local/rustup /usr/local/rustup
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH

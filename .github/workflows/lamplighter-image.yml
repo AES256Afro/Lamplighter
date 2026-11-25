@@ -90,8 +90,15 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+          if out="$(docker buildx imagetools inspect "$IMAGE:$VERSION" 2>&1)"; then
             echo "::error::$IMAGE:$VERSION is already published, and a version is never replaced. Tag a new one."
+            exit 1
+          fi
+          # Only the registry's "no such manifest" means unpublished. A network,
+          # sign-in or rate-limit error must not let the build push over an
+          # existing version (audit A-14).
+          if ! grep -qiE 'not found|manifest unknown' <<< "$out"; then
+            echo "::error::Could not tell whether $IMAGE:$VERSION is published: $out"
             exit 1
           fi
 
