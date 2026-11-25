@@ -133,6 +133,9 @@ func (t *ToolSet) runIngestBbot(ctx context.Context, in json.RawMessage, tc *act
 		return actool.Errorf("open: " + err.Error()), nil
 	}
 	defer f.Close()
+	if st, err := f.Stat(); err == nil && st.Size() > scanMaxFileBytes { // Lamplighter: audit C-10
+		return actool.Errorf(fmt.Sprintf("file is %d bytes, over the %d byte cap; split the scan or ingest a filtered copy", st.Size(), scanMaxFileBytes)), nil
+	}
 	res, oversized, err := readBbotJSONL(f)
 	if err != nil {
 		return actool.Errorf("read: " + err.Error()), nil
@@ -155,9 +158,12 @@ func (t *ToolSet) runIngestBbot(ctx context.Context, in json.RawMessage, tc *act
 
 	facts := 0
 	errs := map[string]string{}
-	for i, ev := range res.Intel {
+	intel := lamplighterCapIntel(res.Intel, out) // Lamplighter: audit C-10
+	for i, ev := range intel {
 		if _, err := t.recordOneFact(bbotIntelFact(ev), t.ownerNode); err != nil {
-			errs[strconv.Itoa(i)] = err.Error()
+			if len(errs) < lamplighterMaxFactErrors {
+				errs[strconv.Itoa(i)] = err.Error()
+			}
 			continue
 		}
 		facts++

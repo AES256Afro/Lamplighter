@@ -17,6 +17,10 @@ services:
       additional_contexts:
         artex-image: service:artex-image
     image: lamplighter:local
+    # Shutdown ends event streams after 2 s, waits up to 10 s for requests and
+    # 15 s for running steps to settle (cmd/artex/main.go). Docker's default 10 s
+    # killed it before that drain (audit B-10).
+    stop_grace_period: 30s
 
   artex-image:
     build:

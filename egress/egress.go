@@ -290,6 +290,9 @@ func (g *Governor) report() []string {
 	var out []string
 	for key, h := range g.hosts {
 		if h.sent == 0 && h.dupes == 0 {
+			if lamplighterIdleHost(h) { // Lamplighter (audit C-18): a host unused for a while is forgotten
+				delete(g.hosts, key)
+			}
 			continue
 		}
 		h.peakRPM = max(h.peakRPM, h.sent)

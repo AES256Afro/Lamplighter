@@ -89,6 +89,18 @@ and renaming them would conflict on every merge:
 | M7 | `db/asset_dsl.go` | `!=` keeps assets with no value (`IS DISTINCT FROM`, `IS NULL OR … NOT ILIKE`, `NOT COALESCE(…)`); `ILIKE` values go through `lamplighterLikeEscape`; an unknown `field=value` parses as a field (`lamplighterLooksLikeField`) and the error says to quote text | Audit D-13, D-14 |
 | M7 | `notify/render.go`, `server/notifier.go` | `TruncateHTML` ends with `lamplighterDropOpenLink(cut)`; the failed-delivery log counts deliveries pending retry, not delay groups | Audit F-11, F-13 |
 | M7 | `.gitattributes` | `*.sql text eol=lf` | Audit D-19: migration checksums hash the file bytes, so a CRLF checkout would refuse a database an LF build migrated |
+| M8 | `cmd/artex/main.go` | `http.Server.BaseContext` returns `baseCtx`; shutdown cancels it two seconds in (`time.AfterFunc(2*time.Second, cancelBase)`) | Audit B-10: `Shutdown` waits for requests and never cancels them, so an open console tab's event streams held it 10 s and Docker's 10 s grace killed the process before the task drain |
+| M8 | `docker-compose.lamplighter.yml` | `stop_grace_period: 30s` on `artex` | Audit B-10 |
+| M8 | `start.sh` | A stop during the backoff sleep ends the supervisor (the sleep runs in the background and the loop checks `stopping` first); a child a signal killed keeps its exit code; the backoff starts over after a run of a minute | Audit B-11 |
+| M8 | `server/server.go` | Startup runs `go s.lamplighterRunRetention(s.ctx)` beside the notifier | Retention (audit B-16, D-10) |
+| M8 | `agent/filetools.go`, `filetools_unix.go`, `filetools_other.go` | `readFile` opens with `lamplighterOpenFlags` (`O_NONBLOCK` on Unix) and reads through `lamplighterReadOpened`; `writeFile` opens with the same flags; Grep stops after `lamplighterGrepMaxBytes` and says so | Audit C-7, C-14: Read, Edit and Grep read whole files into the server, and a FIFO swapped in after the check hung a goroutine |
+| M8 | `mcphttp/client.go` | Both legacy SSE line reads use `lamplighterReadSSELine`; `legacyRoundTrip` fails at once when `streamDone` is closed and its wait selects on it | Audit C-8, C-11: unbounded lines, and only one waiter learned that the stream died |
+| M8 | `agent/bbot_ingest_tool.go` | A file over `scanMaxFileBytes` is refused; at most 200 intel events become facts (`lamplighterCapIntel`) and 20 errors are reported | Audit C-10 |
+| M8 | `traffic/hookvm/stdlib.go` | Each `ReplaceAll`/`ReplaceAllString` checks its result's size first (`lamplighterCheckReplace*`) | Audit D-5: the result was built before the budget was charged; one dry run could exhaust the server's memory |
+| M8 | `egress/egress.go` | `report` forgets a host idle for ten minutes (`lamplighterIdleHost`) | Audit C-18 |
+| M8 | `server/server_mgmt.go` | The multipart exemption from the body cap needs `lamplighterUploadRoute(r)`; a skill zip entry over the cap is refused; skill overwrite goes through `lamplighterSwapSkill`; skill delete removes the files before the rows | Audit B-17, B-19 |
+| M8 | `config/config.go` | `buildDSN` joins host and port with `net.JoinHostPort` | Audit B-18: an IPv6 host made an invalid URL |
+| M8 | `server/decode_limit_test.go` | `TestMultipartBodyIsNotGivenTheJSONCap` posts to `/api/workspace/upload` | Only the upload routes are exempt now |
 
 Strings Lamplighter changes are plain text, not `t()` calls. The page is English only (patch 7), and
 `npm run test:i18n` requires every `t()` key to exist in `tr.json` and `zh-CN.json`, which stay as
@@ -152,6 +164,14 @@ Upstream never edits these, so they never conflict.
 | `report/lamplighter_report.go`, `report/lamplighter_report_test.go` | M7: severity rank, triage split, the set-aside section and code fences |
 | `server/lamplighter_report.go` | M7: the task report's findings (all of them, paged) and the task's own asset counts |
 | `notify/lamplighter_render.go`, `notify/lamplighter_render_test.go` | M7: a truncated message never ends inside a link |
+| `server/lamplighter_retention.go`, `server/lamplighter_retention_test.go` | M8: the hourly pruner. `LAMPLIGHTER_RETAIN_SERVER_LOGS_DAYS` (default 30), `LAMPLIGHTER_RETAIN_NOTIFICATIONS_DAYS` (default 90; an event with a pending delivery is kept), `LAMPLIGHTER_RETAIN_LLM_RECORDS_DAYS` (default 0, off); 0 keeps everything |
+| `agent/lamplighter_filetools.go`, `agent/lamplighter_filetools_test.go` | M8: the file tools' 64 MiB per-file and 512 MiB per-Grep caps |
+| `agent/lamplighter_bbot.go` | M8: the cap on intel facts per bbot ingest |
+| `mcphttp/lamplighter_sse.go`, `mcphttp/lamplighter_sse_test.go` | M8: the capped SSE line reader |
+| `traffic/hookvm/lamplighter_replace.go`, `traffic/hookvm/lamplighter_replace_test.go` | M8: the replacement size checks |
+| `egress/lamplighter_evict.go`, `egress/lamplighter_evict_test.go` | M8: forgetting idle hosts |
+| `server/lamplighter_mgmt.go`, `server/lamplighter_mgmt_test.go` | M8: the upload routes and the skill swap |
+| `config/lamplighter_config_test.go` | M8: the IPv6 DSN |
 | `web/src/lamplighter/api.ts`, `web/src/lamplighter/nav.ts` | Phase 1: API client (tiers, Find models, hosted-token cap) and the menu entry |
 | `web/src/app/(main)/system/tiers/page.tsx` | Phase 1: the Model tiers page, with the hosted-token cap, Find models and the repeat limit |
 | `boxpilot/lamplighter.yaml` | Phase 2: the BoxPilot private app `private-lamplighter` that runs Lamplighter on Big Box (Big Box, below) |

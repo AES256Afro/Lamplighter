@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -210,6 +211,14 @@ func run() int {
 		ReadTimeout:       30 * time.Minute,
 		IdleTimeout:       2 * time.Minute,
 	}
+	// Lamplighter (audit B-10): every request's context derives from baseCtx,
+	// which the shutdown cancels two seconds in. Shutdown waits for requests to
+	// finish but never cancels them, so an open console tab's event streams held
+	// it for its whole 10 s, and Docker's 10 s grace then killed the process
+	// before the task drain.
+	baseCtx, cancelBase := context.WithCancel(context.Background())
+	defer cancelBase()
+	httpSrv.BaseContext = func(net.Listener) context.Context { return baseCtx }
 
 	go func() {
 		log.Printf("Lamplighter (ARTEX %s) backend listening on %s (data=%s, workers=%d)", version, *addr, *dataDir, mgr.Workers())
@@ -226,7 +235,9 @@ func run() int {
 	// the drain can start a detached run, and mgr.Close runs while that run
 	// is still writing.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	endStreams := time.AfterFunc(2*time.Second, cancelBase) // Lamplighter: audit B-10
 	httpErr := httpSrv.Shutdown(shutdownCtx)
+	endStreams.Stop()
 	cancel()
 	if httpErr != nil {
 		log.Printf("http shutdown: %v", httpErr)

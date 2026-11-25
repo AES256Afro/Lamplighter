@@ -270,7 +270,7 @@ func NewSSE(ctx context.Context, server, sseURL string, headers map[string]strin
 // retarget them.
 func readSSEEndpoint(r *bufio.Reader, base *url.URL) (string, error) {
 	for {
-		line, err := r.ReadString('\n')
+		line, err := lamplighterReadSSELine(r) // Lamplighter: audit C-8
 		if err != nil {
 			return "", fmt.Errorf("mcp sse endpoint: %w", err)
 		}
@@ -303,7 +303,7 @@ func readSSEEndpoint(r *bufio.Reader, base *url.URL) (string, error) {
 func (c *Client) readLegacySSE(r *bufio.Reader) {
 	defer close(c.streamDone)
 	for {
-		line, err := r.ReadString('\n')
+		line, err := lamplighterReadSSELine(r) // Lamplighter: audit C-8
 		if err != nil {
 			if !errors.Is(err, context.Canceled) {
 				select {
@@ -621,6 +621,12 @@ func (c *Client) legacyRoundTrip(ctx context.Context, body rpcRequest, expectRes
 	// shared SSE reader still handles asynchronous delivery.
 	c.legacyMu.Lock()
 	defer c.legacyMu.Unlock()
+	// Lamplighter (audit C-11): a dead stream fails the call at once.
+	select {
+	case <-c.streamDone:
+		return nil, errLamplighterStreamClosed
+	default:
+	}
 
 	data, err := json.Marshal(body)
 	if err != nil {
@@ -663,6 +669,10 @@ func (c *Client) legacyRoundTrip(ctx context.Context, body rpcRequest, expectRes
 		return response, nil
 	case err := <-c.streamErr:
 		return nil, fmt.Errorf("mcp sse stream: %w", err)
+	case <-c.streamDone:
+		// Lamplighter (audit C-11): streamErr reaches one waiter; streamDone
+		// is closed for every one.
+		return nil, errLamplighterStreamClosed
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
