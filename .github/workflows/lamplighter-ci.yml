@@ -75,4 +75,6 @@ jobs:
         with:
           persist-credentials: false
       - run: docker buildx build --check -f Dockerfile .
-      - run: docker buildx build --check -f Dockerfile.lamplighter --build-arg ARTEX_IMAGE=artex:local .
+      # ARTEX's image only exists after a full build; the check resolves the base
+      # image's metadata, so it uses the public image ARTEX's runtime starts from.
+      - run: docker buildx build --check -f Dockerfile.lamplighter --build-arg ARTEX_IMAGE=python:3.12-slim-bookworm .
