@@ -66,6 +66,10 @@ has extension/background.js 'Set the Lamplighter URL and token first.'
 has "web/src/app/(main)/system/settings/noise-profile-card.tsx" 'requests Lamplighter itself sends'
 has server/notify_api.go 'a Lamplighter notification channel'
 has cmd/artex/main.go 'Lamplighter (ARTEX %s) backend listening'
+# The demo's visible text (it is what the README screenshots show)
+has web/src/lib/api.ts '# Lamplighter Penetration Test Report'
+has web/src/lib/mock/data.ts 'User-Agent: Lamplighter-worker/1.0'
+has "web/src/app/(main)/system/logs/page.tsx" 'Lamplighter v0.6.0 backend listening'
 # Phase 1 and its follow-ups
 has server/server.go 's.registerLamplighterRoutes(mux)'
 has server/task_llm.go 'r.lamplighterOverride(ctx, sel)'
