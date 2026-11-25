@@ -1,4 +1,4 @@
-# ARTEX operations
+# Lamplighter operations
 
 ## 1. Startup
 

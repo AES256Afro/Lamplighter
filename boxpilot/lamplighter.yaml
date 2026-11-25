@@ -13,20 +13,20 @@
 # Names: the container keeps ARTEX's settings (ARTEX_*), and the database and its user stay
 # `artex`, as everywhere else in Lamplighter (docs/LAMPLIGHTER.md "Names").
 #
-# Ports: inside the container ARTEX serves the page on 8787 and its recording proxy on 8788. 8787
-# is BoxPilot's own port, so the host ports are 8791 and 8792, which none of the 176 manifests in
-# BoxPilot's catalog at v1.254.0 uses as a host or container port. The check reads the catalog
+# Ports: inside the container Lamplighter serves the page on 8787 and its recording proxy on 8788.
+# 8787 is BoxPilot's own port, so the host ports are 8791 and 8792, which none of the 176 manifests
+# in BoxPilot's catalog at v1.254.0 uses as a host or container port. The check reads the catalog
 # again on every run.
 #
-# The recording proxy takes no credentials (ARTEX's traffic/pace.go), so it stays on this
-# server's 127.0.0.1 whatever reach the owner picks, as ARTEX's own compose file binds it.
+# The recording proxy takes no credentials (traffic/pace.go), so it stays on this
+# server's 127.0.0.1 whatever reach the owner picks, as docker-compose.yml binds it.
 # `tailnet: unchanged` matters: BoxPilot fronts every loopback TCP port whose tailnet mode is
 # `serve` (the default) with Tailscale Serve.
 #
-# ARTEX_SECRET_KEY is not set here. ARTEX accepts only 32 bytes in standard base64 or hex
+# ARTEX_SECRET_KEY is not set here. Lamplighter accepts only 32 bytes in standard base64 or hex
 # (db/secrets.go, parseSecretKey); a secret BoxPilot generates is 24 bytes in base64url, which
-# ARTEX refuses at start. Left unset, ARTEX writes its own key to keys/secret.key on first start,
-# inside the `keys` folder below, which BoxPilot backs up with the app.
+# Lamplighter refuses at start. Left unset, Lamplighter writes its own key to keys/secret.key on
+# first start, inside the `keys` folder below, which BoxPilot backs up with the app.
 schemaVersion: 2
 id: private-lamplighter
 name: Lamplighter
@@ -133,7 +133,7 @@ sidecars:
 health:
   kind: healthcheck
   timeoutSeconds: 300
-# ARTEX takes up to 10 seconds to close its page and 15 more to let running tasks stop
+# Lamplighter takes up to 10 seconds to close its page and 15 more to let running tasks stop
 # (cmd/artex/main.go); Docker's default of 10 would cut that off.
 stopGracePeriod: 40s
 notes: |-
