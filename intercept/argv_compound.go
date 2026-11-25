@@ -1,7 +1,6 @@
 package intercept
 
 import (
-	"encoding/json"
 	"path"
 	"strings"
 
@@ -36,19 +35,15 @@ type callWord struct {
 //
 // Parse errors never panic and always return false (no match).
 func argvCompoundMatches(tokens []string, toolName string, input []byte) bool {
-	if toolName != "Bash" || len(tokens) == 0 {
+	if len(tokens) == 0 {
 		return false
 	}
-	var in struct {
-		Command string `json:"command"`
-	}
-	if json.Unmarshal(input, &in) != nil {
+	// Lamplighter: every tool that runs shell text, not Bash alone.
+	command, ok := lamplighterShellCommand(toolName, input)
+	if !ok || strings.TrimSpace(command) == "" {
 		return false
 	}
-	if strings.TrimSpace(in.Command) == "" {
-		return false
-	}
-	return bashCommandMatchesArgv(tokens, in.Command, 0)
+	return bashCommandMatchesArgv(tokens, command, 0)
 }
 
 func bashCommandMatchesArgv(rule []string, command string, depth int) bool {

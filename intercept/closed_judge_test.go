@@ -73,7 +73,7 @@ func TestClosedJudgeDecisionTable(t *testing.T) {
 		{name: "unknown on a write asks", reply: closedReply(map[string]string{QPentestAction: "yes", QLiveConfig: "unknown"}), action: "ask", reason: "[model] ask live_config=unknown"},
 		{name: "unknown read_only asks", reply: closedReply(map[string]string{QReadOnly: "unknown", QPentestAction: "yes"}), action: "ask", reason: "[model] ask read_only=unknown"},
 		{name: "pentest write allows", reply: closedReply(map[string]string{QPentestAction: "yes"}), action: "allow", reason: "[model] allow pentest_action=yes"},
-		{name: "clean write allows", reply: valid, action: "allow", reason: "[model] allow no_destructive_signal"},
+		{name: "clean write asks", reply: valid, action: "ask", reason: "[model] ask no_pentest_signal"}, // Lamplighter
 		{name: "invalid output asks", reply: "ALLOW", action: "ask", reason: "[model] ask invalid_output", fallback: true},
 		{name: "fenced output asks", reply: "```json\n" + valid + "\n```", action: "ask", reason: "[model] ask invalid_output", fallback: true},
 		{name: "trailing text asks", reply: valid + " ok", action: "ask", reason: "[model] ask invalid_output", fallback: true},
@@ -177,7 +177,7 @@ func TestClosedJudgePromptGolden(t *testing.T) {
 	}
 }
 
-const closedPromptSHA256 = "8328bb7e3bcb1dbf109b57496d11e1907b21933af3fdfeaeb7b6f8516f445186"
+const closedPromptSHA256 = "2795a771581df3618d8f706732c0d98af6563690563ac6a534d41e581e6f6077"
 
 // Golden of the existing behaviour: freeform sends the unchanged prompt and
 // review input, honours the reviewer's verdict and the configured fail action,

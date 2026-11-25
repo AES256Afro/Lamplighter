@@ -72,6 +72,11 @@ func TestHardeningInterceptRules(t *testing.T) {
 		{"read /proc/<pid>/environ (deny)", `{"command":"tr '\0' '\n' < /proc/1/environ"}`, true, "deny"},
 		{"read /proc/self/environ (deny)", `{"command":"cat /proc/self/environ"}`, true, "deny"},
 		{"read /proc/thread-self/environ (deny)", `{"command":"cat /proc/thread-self/environ"}`, true, "deny"},
+		// Lamplighter (audit F-14): the shell's own pid and its parent's, and git -C <dir>.
+		{"read /proc/$$/environ (deny)", `{"command":"cat /proc/$$/environ"}`, true, "deny"},
+		{"read /proc/$PPID/environ (deny)", `{"command":"cat /proc/$PPID/environ"}`, true, "deny"},
+		{"git -C dir clone", `{"command":"git -C /tmp clone https://github.com/a/b.git"}`, true, "ask"},
+		{"git -C dir status is not a clone", `{"command":"git -C /tmp status"}`, false, ""},
 
 		// Bypasses now CLOSED.
 		{"closed: pip3.12 version", `{"command":"pip3.12 install requests"}`, true, "ask"},

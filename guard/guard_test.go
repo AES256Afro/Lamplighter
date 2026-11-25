@@ -158,8 +158,10 @@ func TestTargetOnlyGuardAppliesBuiltinDenyRules(t *testing.T) {
 		if block, msg := pre(g, ctx, "Bash", `{"command":"ls -la"}`); block {
 			t.Errorf("%s: a benign command was blocked: %s", name, msg)
 		}
-		if block, msg := pre(g, ctx, "Bash", `{"command":"whoami"}`); block {
-			t.Errorf("%s: a user rule was applied to the target-only guard: %s", name, msg)
+		// Lamplighter: the operator's deny rules reach the planner and the main
+		// agent too (lamplighter_guard_test.go).
+		if block, msg := pre(g, ctx, "Bash", `{"command":"whoami"}`); !block || !strings.Contains(msg, "user rule: whoami is forbidden") {
+			t.Errorf("%s: the user deny rule was not applied to the target-only guard: %v %s", name, block, msg)
 		}
 		// A tool outside the rule system is not matched, even when its text names a
 		// destructive command (a hint or an intent that describes one).
@@ -169,8 +171,8 @@ func TestTargetOnlyGuardAppliesBuiltinDenyRules(t *testing.T) {
 	}
 	// The built-in deny is decided before the gate: only the two passing Bash calls
 	// and add_hint of the gated round reached it.
-	if gate.checks != 3 || len(gate.asked) != 0 {
-		t.Errorf("gate checks=%d requests=%d, want 3 and 0", gate.checks, len(gate.asked))
+	if gate.checks != 2 || len(gate.asked) != 0 { // Lamplighter: whoami is denied before the gate
+		t.Errorf("gate checks=%d requests=%d, want 2 and 0", gate.checks, len(gate.asked))
 	}
 
 	// The full guard (workers) still applies the user rule.
