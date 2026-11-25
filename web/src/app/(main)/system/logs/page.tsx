@@ -126,6 +126,8 @@ export default function LogsPage() {
     );
   }, [lines, q, level]);
 
+  // Lamplighter: the effect runs when the shown lines change, to keep the view at the bottom.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: filtered is the trigger, not a value read
   React.useEffect(() => {
     if (stick.current && !paused) bottom.current?.scrollIntoView();
   }, [filtered, paused]);
