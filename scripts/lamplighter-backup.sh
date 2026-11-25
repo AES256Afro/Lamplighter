@@ -14,7 +14,7 @@
 #
 # The traffic index is a SQLite database the server writes while tasks run.
 # Copying its files as they change gives an archive that may not open, so the
-# snapshot is taken inside the artex container with SQLite's own backup call
+# snapshot is taken inside the lamplighter container with SQLite's own backup call
 # and the live files are left out.
 #
 # Restore with scripts/lamplighter-restore.sh <ts>.
@@ -60,7 +60,7 @@ SNAPSHOT=".lamplighter-snapshot.sqlite"
 cleanup() { rm -f "$INDEX_DIR/$SNAPSHOT" "$OUTPUT_DIR/.tar.err"; }
 trap cleanup EXIT
 if [ -f "$INDEX_DIR/index.sqlite" ]; then
-  if ! docker compose exec -T artex python3 - "/app/$INDEX_DIR" "$SNAPSHOT" <<'PY'
+  if ! docker compose exec -T lamplighter python3 - "/app/$INDEX_DIR" "$SNAPSHOT" <<'PY'
 import os, sqlite3, sys
 index_dir, name = sys.argv[1], sys.argv[2]
 out = os.path.join(index_dir, name)
@@ -75,7 +75,7 @@ src.close()
 os.chmod(out, 0o600)
 PY
   then
-    echo "the traffic index snapshot failed (is the artex container running?)" >&2
+    echo "the traffic index snapshot failed (is the lamplighter container running?)" >&2
     exit 1
   fi
 fi

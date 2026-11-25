@@ -28,7 +28,7 @@ check "missing key gives the default" "$(run "$tmp/overlay" 'll_env POSTGRES_POR
 check "empty value gives the default" "$(run "$tmp/overlay" 'll_env EMPTY fallback')" fallback
 check "environment wins over .env" "$(run "$tmp/overlay" 'POSTGRES_USER=bo; ll_env POSTGRES_USER artex')" bo
 check "no .env gives the default" "$(run "$tmp/plain" 'll_env POSTGRES_USER artex')" artex
-check "overlay present: both compose files" "$(run "$tmp/overlay" 'echo "${COMPOSE_FILE:-}"')" "docker-compose.yml:docker-compose.lamplighter.yml"
+check "Lamplighter compose file present: it is used" "$(run "$tmp/overlay" 'echo "${COMPOSE_FILE:-}"')" "docker-compose.lamplighter.yml"
 check "no overlay: COMPOSE_FILE left unset" "$(run "$tmp/plain" 'echo "${COMPOSE_FILE:-unset}"')" unset
 check "COMPOSE_FILE in .env is left to Compose" "$(run "$tmp/set" 'echo "${COMPOSE_FILE:-unset}"')" unset
 check "COMPOSE_FILE in the environment is kept" \

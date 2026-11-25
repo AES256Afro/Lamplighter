@@ -183,10 +183,14 @@ RUN set -eux; \
 # regain root.
 RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} +
 
+# The program is named lamplighter; /app/artex stays as a link for ARTEX's own
+# scripts and documentation. start.sh runs ./lamplighter.
+RUN mv /app/artex /app/lamplighter && ln -s lamplighter /app/artex
+
 # Healthy once the page answers and PostgreSQL does: GET /api/ready needs no
 # sign-in and answers 200 only then (server/ready.go). BoxPilot waits for this
 # after an install or update (boxpilot/lamplighter.yaml, health.kind
-# healthcheck); start.sh keeps the container running while ARTEX restarts, so
+# healthcheck); start.sh keeps the container running while Lamplighter restarts, so
 # "running" alone would not show a server that cannot start. The port is the
 # -addr in ARTEX's CMD.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --start-interval=5s --retries=3 \

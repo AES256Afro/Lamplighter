@@ -8,18 +8,18 @@
 #
 #   --backup-dir DIR  where the backups are (default backups/)
 #   --db-only         restore the database and leave data/ and keys/ alone
-#   --no-start        leave the artex service stopped afterwards
+#   --no-start        leave the lamplighter service stopped afterwards
 #   --yes             do not ask for confirmation
 #
 # What it does, in order:
 #   1. checks that each archive of that timestamp can be read;
-#   2. stops the artex service (the database service keeps running);
+#   2. stops the lamplighter service (the database service keeps running);
 #   3. dumps the current database to <backup-dir>/before-restore-<now>-db.sql.gz;
 #   4. drops the database, creates it empty and loads the dump, stopping at
 #      the first error;
 #   5. moves keys/ and data/ aside as keys.before-restore-<now> and
 #      data.before-restore-<now>, and unpacks the archived ones;
-#   6. starts the artex service.
+#   6. starts the lamplighter service.
 #
 # Loading a dump into a database that is already set up, as ARTEX's README
 # describes, skips every table that has rows and still reports success. That
@@ -53,8 +53,8 @@ done
 
 # shellcheck source=scripts/lamplighter-compose.sh
 . scripts/lamplighter-compose.sh
-PGUSER_NAME=$(ll_env POSTGRES_USER artex)
-PGDATABASE_NAME=$(ll_env POSTGRES_DB artex)
+PGUSER_NAME=$(ll_env POSTGRES_USER lamplighter)
+PGDATABASE_NAME=$(ll_env POSTGRES_DB lamplighter)
 case "$PGUSER_NAME$PGDATABASE_NAME" in
   *[!A-Za-z0-9_]*) echo "POSTGRES_USER and POSTGRES_DB must be letters, digits and underscores" >&2; exit 1 ;;
 esac
@@ -113,7 +113,7 @@ for _ in $(seq 1 30); do
 done
 docker compose exec -T postgres pg_isready -q -U "$PGUSER_NAME" -d postgres \
   || { echo "the postgres service did not become ready" >&2; exit 1; }
-docker compose stop artex
+docker compose stop lamplighter
 
 NOW=$(date -u +%Y%m%dT%H%M%SZ)
 
@@ -131,7 +131,7 @@ psql_in -d postgres -c "DROP DATABASE IF EXISTS \"$PGDATABASE_NAME\" WITH (FORCE
 psql_in -d postgres -c "CREATE DATABASE \"$PGDATABASE_NAME\" OWNER \"$PGUSER_NAME\""
 if ! gunzip -c "$DB_IN" | psql_in -d "$PGDATABASE_NAME" >/dev/null; then
   echo "the dump did not load. The database is incomplete; the one from before is in ${SAFETY:-no safety dump}." >&2
-  echo "the artex service is stopped." >&2
+  echo "the lamplighter service is stopped." >&2
   exit 1
 fi
 
@@ -154,10 +154,10 @@ fi
 
 # 6. Start the program.
 if [ "$START" -eq 1 ]; then
-  docker compose up -d artex
-  echo "restore of $TS complete; the artex service is starting (docker compose logs -f artex)"
+  docker compose up -d lamplighter
+  echo "restore of $TS complete; the lamplighter service is starting (docker compose logs -f lamplighter)"
 else
-  echo "restore of $TS complete; the artex service is stopped (--no-start)"
+  echo "restore of $TS complete; the lamplighter service is stopped (--no-start)"
 fi
 if [ "$HAVE_KEYS" -eq 1 ] || [ "$HAVE_DATA" -eq 1 ]; then
   echo "the previous data/ and keys/ are in *.before-restore-$NOW: remove them once the restored program works"

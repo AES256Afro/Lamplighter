@@ -6,8 +6,8 @@ Lamplighter ships an opt-in **Linux-only IPv4 transparent TCP inbound listener**
 
 | Environment Variable | Default | Behavior |
 |---|---|---|
-| `ARTEX_TRANSPARENT_TCP_ENABLED` | unset (off) | Set to `1` / `true` / `on` / `yes` to start the transparent TCP listener on `127.0.0.1:1081` (IPv4 loopback). Explicit `0` / `false` / `off` / `no` forces it off even if `ARTEX_TRANSPARENT_TCP_ADDR` is set. |
-| `ARTEX_TRANSPARENT_TCP_ADDR` | `127.0.0.1:1081` | Explicit IPv4 TCP bind address; setting a non-empty value also enables the listener unless `ARTEX_TRANSPARENT_TCP_ENABLED` is explicitly false. Use `0.0.0.0:1081` only when redirecting traffic from other interfaces (`PREROUTING`) and protect the port with a host firewall. |
+| `LAMPLIGHTER_TRANSPARENT_TCP_ENABLED` | unset (off) | Set to `1` / `true` / `on` / `yes` to start the transparent TCP listener on `127.0.0.1:1081` (IPv4 loopback). Explicit `0` / `false` / `off` / `no` forces it off even if `LAMPLIGHTER_TRANSPARENT_TCP_ADDR` is set. |
+| `LAMPLIGHTER_TRANSPARENT_TCP_ADDR` | `127.0.0.1:1081` | Explicit IPv4 TCP bind address; setting a non-empty value also enables the listener unless `LAMPLIGHTER_TRANSPARENT_TCP_ENABLED` is explicitly false. Use `0.0.0.0:1081` only when redirecting traffic from other interfaces (`PREROUTING`) and protect the port with a host firewall. |
 
 - **Flag off**: no transparent TCP listener is started, no firewall rules are touched, and the HTTP MITM proxy is unchanged.
 - **Requires traffic recorder**: the server only starts the transparent TCP listener when the traffic recorder is enabled (inside the traffic proxy block in `server/manager.go`). If traffic capture is disabled, setting these environment variables does not open a listener.
@@ -25,24 +25,24 @@ Install into a dedicated chain so cleanup is atomic:
 
 ```bash
 # Requires root or CAP_NET_ADMIN
-sudo iptables -t nat -N ARTEX_TRANSPARENT
+sudo iptables -t nat -N LAMPLIGHTER_TRANSPARENT
 # Never redirect Lamplighter's own outbound dials or loopback traffic
-sudo iptables -t nat -A ARTEX_TRANSPARENT -m owner --uid-owner artex -j RETURN
-sudo iptables -t nat -A ARTEX_TRANSPARENT -d 127.0.0.0/8 -j RETURN
+sudo iptables -t nat -A LAMPLIGHTER_TRANSPARENT -m owner --uid-owner artex -j RETURN
+sudo iptables -t nat -A LAMPLIGHTER_TRANSPARENT -d 127.0.0.0/8 -j RETURN
 # Example: redirect outbound TCP to lab target 198.51.100.0/24 into Lamplighter on 127.0.0.1:1081
-sudo iptables -t nat -A ARTEX_TRANSPARENT -p tcp -d 198.51.100.0/24 -j REDIRECT --to-ports 1081
-sudo iptables -t nat -A OUTPUT -p tcp -j ARTEX_TRANSPARENT
+sudo iptables -t nat -A LAMPLIGHTER_TRANSPARENT -p tcp -d 198.51.100.0/24 -j REDIRECT --to-ports 1081
+sudo iptables -t nat -A OUTPUT -p tcp -j LAMPLIGHTER_TRANSPARENT
 ```
 
 Cleanup (exact removal):
 
 ```bash
-sudo iptables -t nat -D OUTPUT -p tcp -j ARTEX_TRANSPARENT
-sudo iptables -t nat -F ARTEX_TRANSPARENT
-sudo iptables -t nat -X ARTEX_TRANSPARENT
+sudo iptables -t nat -D OUTPUT -p tcp -j LAMPLIGHTER_TRANSPARENT
+sudo iptables -t nat -F LAMPLIGHTER_TRANSPARENT
+sudo iptables -t nat -X LAMPLIGHTER_TRANSPARENT
 ```
 
-*(For traffic arriving on another interface—for example a container or routed VM—bind `ARTEX_TRANSPARENT_TCP_ADDR=0.0.0.0:1081`, attach `ARTEX_TRANSPARENT` to `PREROUTING` instead of `OUTPUT`, and drop direct non-redirected packets to port 1081 at the host firewall.)*
+*(For traffic arriving on another interface—for example a container or routed VM—bind `LAMPLIGHTER_TRANSPARENT_TCP_ADDR=0.0.0.0:1081`, attach `LAMPLIGHTER_TRANSPARENT` to `PREROUTING` instead of `OUTPUT`, and drop direct non-redirected packets to port 1081 at the host firewall.)*
 
 ### Option 2: `nftables` (IPv4 local `OUTPUT` REDIRECT)
 

@@ -14,8 +14,10 @@ set -u
 
 cd "$(dirname "$0")" || exit 1
 
-BIN=./artex
-[ -x "$BIN" ] || { echo "[artex] executable $BIN not found" >&2; exit 1; }
+# Lamplighter: the program is ./lamplighter; ./artex is the name ARTEX builds.
+BIN=./lamplighter
+[ -x "$BIN" ] || BIN=./artex
+[ -x "$BIN" ] || { echo "[lamplighter] executable $BIN not found" >&2; exit 1; }
 
 MAX_DELAY=60
 
@@ -39,7 +41,7 @@ delay=1
 while :; do
 	# Lamplighter (audit B-11): a stop that arrived during the backoff sleep ends here.
 	if [ "$stopping" -eq 1 ]; then
-		echo "[artex] stopped"
+		echo "[lamplighter] stopped"
 		exit 0
 	fi
 	started=$(date +%s)
@@ -62,17 +64,17 @@ while :; do
 	fi
 
 	if [ "$stopping" -eq 1 ]; then
-		echo "[artex] stopped"
+		echo "[lamplighter] stopped"
 		exit 0
 	fi
 
 	case "$code" in
 		0)
-			echo "[artex] exited normally"
+			echo "[lamplighter] exited normally"
 			exit 0
 			;;
 		*)
-			echo "[artex] abnormal exit (code=$code), restarting in ${delay}s" >&2
+			echo "[lamplighter] abnormal exit (code=$code), restarting in ${delay}s" >&2
 			# In the background, so a stop signal ends the sleep instead of waiting it out.
 			sleep "$delay" &
 			child=$!
