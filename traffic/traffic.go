@@ -326,6 +326,7 @@ func Open(dir, addr string) (*Traffic, error) {
 		db.Close()
 		return nil, err
 	}
+	lamplighterTightenIndexPerms(filepath.Join(dir, "_index"))
 
 	p, err := mproxy.NewProxy(&mproxy.Options{
 		Addr:        addr,
