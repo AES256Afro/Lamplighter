@@ -392,8 +392,12 @@ func (n *Notifier) send(ctx context.Context, channel notify.Channel, cfg map[str
 		}
 	}
 	if len(failIDs)+len(exhaustedIDs) > 0 {
+		pending := 0 // Lamplighter (audit F-13): deliveries, not delay groups
+		for _, group := range byDelay {
+			pending += len(group)
+		}
 		log.Printf("[notify] delivery failed channel=%d kind=%s permanent=%d retries-exhausted=%d pending-retry=%d: %s",
-			deliveries[0].ChannelID, channel.Kind(), len(failIDs), len(exhaustedIDs), len(byDelay), err)
+			deliveries[0].ChannelID, channel.Kind(), len(failIDs), len(exhaustedIDs), pending, err)
 	}
 }
 

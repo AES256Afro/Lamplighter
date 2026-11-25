@@ -145,6 +145,23 @@ has llmrec/llmrec.go 'lamplighterNoteServed(ctx, r.prof)'
 # M6: merge safety and supply chain
 has .github/workflows/ci.yml '# Lamplighter (audit B-9): every job reads only.'
 has .gitattributes 'web/src/components/exploration-graph.tsx diff'
+# M7: data integrity and honest reports
+has db/finding_traffic.go 'in.Severity = NormalizeSeverity(in.Severity)'
+has report/report.go 'in.Findings, setAside = lamplighterTriage(in.Findings, in.Quality)'
+has report/report.go 'b.WriteString(lamplighterExcludedSection(setAside))'
+has report/report.go 'lamplighterRank(fs[i].Severity) < lamplighterRank(fs[j].Severity)'
+has report/report.go 'lamplighterCodeBlock(f.PoC)'
+has report/findings.go 'ri, rj := lamplighterRank(fs[i].Severity), lamplighterRank(fs[j].Severity)'
+count report/findings.go 'lamplighterCodeBlock(e)' 2
+has server/server.go 'findings, err := lamplighterReportFindings(t.Store)'
+has server/server.go 'counts, err := lamplighterTaskAssetCounts(s.m.pg, taskID)'
+has notify/notify.go 'severityRank[strings.ToLower(strings.TrimSpace(severity))]'
+has db/task_archives.go '{"finding_retests", lamplighterArchiveRetestsQuery, []any{taskID}}'
+has db/task_archives_restore.go 'lamplighterRestoreRetests(tx, remappedTables["finding_retests"])'
+has db/asset_dsl.go 'IS DISTINCT FROM'
+has db/asset_dsl.go '!isKnownField(field) && !lamplighterLooksLikeField(s, i)'
+has notify/render.go 'return lamplighterDropOpenLink(cut)'
+has .gitattributes '*.sql text eol=lf'
 
 # The lantern, by git blob hash. A changed hash means the file is no longer the
 # lantern (or was re-rendered on purpose: then update the hash here).

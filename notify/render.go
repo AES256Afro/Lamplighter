@@ -99,7 +99,7 @@ func TruncateHTML(s string, max int) string {
 	if amp := strings.LastIndex(cut, "&"); amp >= 0 && !strings.Contains(cut[amp:], ";") {
 		cut = cut[:amp]
 	}
-	return cut
+	return lamplighterDropOpenLink(cut)
 }
 
 // packItemCount computes how many items fit **wholly** within the budget, so

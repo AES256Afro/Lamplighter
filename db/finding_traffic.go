@@ -393,6 +393,7 @@ type RecordedFinding struct {
 // transaction should likewise be subject to the caller's cancellation and
 // timeout constraints.
 func RecordFindingTx(ctx context.Context, tx *sql.Tx, in RecordFindingInput, prepared []PreparedTrafficEvidence) (*RecordedFinding, error) {
+	in.Severity = NormalizeSeverity(in.Severity) // Lamplighter: one spelling for every reader (audit F-1)
 	if err := LockTaskEvidenceTx(tx, in.TaskID); err != nil {
 		return nil, err
 	}

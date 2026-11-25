@@ -81,6 +81,14 @@ and renaming them would conflict on every merge:
 | M5 | `llmrec/llmrec.go` | `recordUsage` calls `lamplighterNoteServed(ctx, r.prof)` after the usage sink | Escalation (audit A-3) learns which profiles served a worker run, so a step the failover pool already ran on a hosted profile is not run there again |
 | M6 | `.github/workflows/ci.yml` | `permissions: contents: read` at the top | Audit B-9: ARTEX's CI had no permissions block, so its jobs got the repository's default token. Its actions stay pinned by tag; Lamplighter's own workflows pin every action by commit |
 | M6 | `.gitattributes` | `web/src/components/exploration-graph.tsx diff` | Audit E-14: the file holds literal NUL bytes, so git showed it as binary in diffs, logs and blame. Merges still treat it as binary, so the fork never edits the file and upstream changes to it merge cleanly; the NUL bytes are for ARTEX to replace |
+| M7 | `db/finding_traffic.go` | `RecordFindingTx` starts with `in.Severity = NormalizeSeverity(in.Severity)` | Audit F-1: a finding's severity was stored as the model wrote it ("High", "info"), and every reader matched it case-sensitively |
+| M7 | `report/report.go`, `report/findings.go` | The task report sets triaged findings aside (`lamplighterTriage`, `lamplighterExcludedSection`); both reports sort with `lamplighterRank`, count severities through `db.NormalizeSeverity` and fence PoC and evidence with `lamplighterCodeBlock` | Audit F-2, D-20, F-5: false positives were listed as confirmed, unknown severities sorted as critical, and a ``` in target text broke out of its code block |
+| M7 | `server/server.go` | `getReport` reads findings with `lamplighterReportFindings` and asset counts with `lamplighterTaskAssetCounts`, and answers 500 when either read fails | Audit F-3, F-4: asset counts covered the whole platform (other clients' engagements), a failed read rendered "No vulnerabilities confirmed", and only the newest 1000 findings were read |
+| M7 | `notify/notify.go` | `SeverityRank` lowercases first; the file imports `strings` | Audit F-1 |
+| M7 | `db/task_archives.go`, `db/task_archives_restore.go` | The snapshot includes `finding_retests` (`lamplighterArchiveRetestsQuery`); restore calls `lamplighterRestoreRetests` after the finding traffic | Audit D-3: archiving deleted the retests with their findings and never saved them |
+| M7 | `db/asset_dsl.go` | `!=` keeps assets with no value (`IS DISTINCT FROM`, `IS NULL OR … NOT ILIKE`, `NOT COALESCE(…)`); `ILIKE` values go through `lamplighterLikeEscape`; an unknown `field=value` parses as a field (`lamplighterLooksLikeField`) and the error says to quote text | Audit D-13, D-14 |
+| M7 | `notify/render.go`, `server/notifier.go` | `TruncateHTML` ends with `lamplighterDropOpenLink(cut)`; the failed-delivery log counts deliveries pending retry, not delay groups | Audit F-11, F-13 |
+| M7 | `.gitattributes` | `*.sql text eol=lf` | Audit D-19: migration checksums hash the file bytes, so a CRLF checkout would refuse a database an LF build migrated |
 
 Strings Lamplighter changes are plain text, not `t()` calls. The page is English only (patch 7), and
 `npm run test:i18n` requires every `t()` key to exist in `tr.json` and `zh-CN.json`, which stay as
@@ -138,6 +146,12 @@ Upstream never edits these, so they never conflict.
 | `web/src/lamplighter/sessions.ts`, `web/src/lamplighter/extension-token-dialog.tsx` | M4: sign out on the server, sign out everywhere, and the extension token dialog |
 | `llmrec/lamplighter_served.go` | M5: `WithServedNote`, the per-run note of the profiles that served its calls |
 | `server/lamplighter_hostedcap_more.go` | M5: which profiles are hosted (format and address), the per-task hosted spend for the page, and the cap alert to the notification channels |
+| `db/lamplighter_severity.go`, `db/lamplighter_severity_test.go` | M7: `NormalizeSeverity` |
+| `db/lamplighter_archive.go`, `db/lamplighter_archive_test.go` | M7: archiving and restoring retests; the test needs PostgreSQL |
+| `db/lamplighter_dsl.go`, `db/lamplighter_dsl_test.go` | M7: the asset filter's unknown-field and wildcard handling |
+| `report/lamplighter_report.go`, `report/lamplighter_report_test.go` | M7: severity rank, triage split, the set-aside section and code fences |
+| `server/lamplighter_report.go` | M7: the task report's findings (all of them, paged) and the task's own asset counts |
+| `notify/lamplighter_render.go`, `notify/lamplighter_render_test.go` | M7: a truncated message never ends inside a link |
 | `web/src/lamplighter/api.ts`, `web/src/lamplighter/nav.ts` | Phase 1: API client (tiers, Find models, hosted-token cap) and the menu entry |
 | `web/src/app/(main)/system/tiers/page.tsx` | Phase 1: the Model tiers page, with the hosted-token cap, Find models and the repeat limit |
 | `boxpilot/lamplighter.yaml` | Phase 2: the BoxPilot private app `private-lamplighter` that runs Lamplighter on Big Box (Big Box, below) |
