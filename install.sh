@@ -106,7 +106,7 @@ install_docker(){
   info "building the image from this checkout and starting..."
   docker compose up -d --build
   ok "started → http://localhost:8787"
-  info "view logs: docker compose logs -f artex"
+  info "view logs: docker compose logs -f lamplighter"
 }
 
 # ── 2) Local build & run ──────────────────────────────
@@ -125,9 +125,9 @@ install_local(){
     *)
       DB_HOST="$(ask 'Database host' 127.0.0.1)"
       DB_PORT="$(ask 'Port' 5432)"
-      DB_USER="$(ask 'User' artex)"
+      DB_USER="$(ask 'User' lamplighter)"
       DB_PASS="$(ask 'Password' '')"
-      DB_NAME="$(ask 'Database name' artex)"
+      DB_NAME="$(ask 'Database name' lamplighter)"
       DB_SSL="$(ask 'sslmode (disable/require)' disable)" ;;
   esac
 
@@ -157,15 +157,15 @@ JSON
     ( cd web && npm ci --ignore-scripts && npm run build:static )
     rm -rf server/webui/dist && mkdir -p server/webui && cp -r web/out server/webui/dist
     info "compiling embedded single binary..."
-    CGO_ENABLED=0 go build -tags embedui -trimpath -o artex ./cmd/artex
+    CGO_ENABLED=0 go build -tags embedui -trimpath -o lamplighter ./cmd/artex
   else
     warn "npm not detected: building a backend WITHOUT the embedded frontend (run npm run dev separately for the frontend)"
-    CGO_ENABLED=0 go build -o artex ./cmd/artex
+    CGO_ENABLED=0 go build -o lamplighter ./cmd/artex
   fi
-  ok "build complete → ./artex"
+  ok "build complete → ./lamplighter"
 
   info "starting... (Ctrl-C to exit)"
-  ./artex
+  ./lamplighter
 }
 
 echo "=============================="

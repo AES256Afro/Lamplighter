@@ -12,9 +12,11 @@ import (
 	"time"
 
 	"github.com/Autumn-27/artex/archivestore"
+	"github.com/Autumn-27/artex/config"
 )
 
 func main() {
+	config.ApplyLamplighterEnv() // Lamplighter: LAMPLIGHTER_* settings
 	if err := check(); err != nil {
 		log.Fatal(err)
 	}

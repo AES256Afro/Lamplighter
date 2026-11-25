@@ -39,16 +39,25 @@ update_docker(){
   # update keeps Lamplighter's image instead of putting plain ARTEX in its place.
   # shellcheck source=scripts/lamplighter-compose.sh
   . scripts/lamplighter-compose.sh
+  # An install still running ARTEX's names (service artex) moves to Lamplighter's first.
+  local project
+  project=$(docker compose config --format json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])' || true)
+  if [ -n "$project" ] && [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=artex")" ]; then
+    info "This install still uses ARTEX's names; moving it to Lamplighter's (scripts/lamplighter-rename.sh)…"
+    scripts/lamplighter-rename.sh
+    ok "Update complete → http://localhost:8787"
+    return
+  fi
 
   # Touch only artex: postgres is pinned to 16-alpine and does not need upgrading along
   # (pulling it wastes bandwidth, and a major version bump risks compatibility). artex
   # declares depends_on postgres, so an up with the service name starts pg if needed and leaves a running one untouched.
-  info "Building the image from this checkout (artex only)…"
-  docker compose build artex
-  info "Recreating artex (schema migrates automatically on restart)…"
-  docker compose up -d artex
+  info "Building the image from this checkout (lamplighter only)…"
+  docker compose build lamplighter
+  info "Recreating lamplighter (schema migrates automatically on restart)…"
+  docker compose up -d --remove-orphans lamplighter
   ok "Update complete → http://localhost:8787"
-  info "View logs: docker compose logs -f artex"
+  info "View logs: docker compose logs -f lamplighter"
   info "Clean up old images (optional): docker image prune -f"
 }
 
@@ -63,12 +72,12 @@ update_local(){
     ( cd web && npm ci --ignore-scripts && npm run build:static )
     rm -rf server/webui/dist && mkdir -p server/webui && cp -r web/out server/webui/dist
     info "Recompiling the embedded single binary…"
-    CGO_ENABLED=0 go build -tags embedui -trimpath -o artex ./cmd/artex
+    CGO_ENABLED=0 go build -tags embedui -trimpath -o lamplighter ./cmd/artex
   else
     warn "npm not detected: building a backend **without the embedded frontend** (run the frontend separately with npm run dev)"
-    CGO_ENABLED=0 go build -o artex ./cmd/artex
+    CGO_ENABLED=0 go build -o lamplighter ./cmd/artex
   fi
-  ok "Build complete → ./artex"
+  ok "Build complete → ./lamplighter"
   warn "Restart the running artex process to take effect (schema migrates automatically on restart)"
 }
 

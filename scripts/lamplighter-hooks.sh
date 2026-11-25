@@ -81,6 +81,10 @@ has extension/background.js 'Set the Lamplighter URL and token first.'
 has "web/src/app/(main)/system/settings/noise-profile-card.tsx" 'requests Lamplighter itself sends'
 has server/notify_api.go 'a Lamplighter notification channel'
 has cmd/artex/main.go 'Lamplighter (ARTEX %s) backend listening'
+# The demo's visible text (it is what the README screenshots show)
+has web/src/lib/api.ts '# Lamplighter Penetration Test Report'
+has web/src/lib/mock/data.ts 'User-Agent: Lamplighter-worker/1.0'
+has "web/src/app/(main)/system/logs/page.tsx" 'Lamplighter v0.6.0 backend listening'
 # Phase 1 and its follow-ups
 has server/server.go 's.registerLamplighterRoutes(mux)'
 has server/task_llm.go 'r.lamplighterOverride(ctx, sel)'
@@ -181,6 +185,19 @@ has egress/egress.go 'if lamplighterIdleHost(h) {'
 has server/server_mgmt.go '(isMultipart(r) && lamplighterUploadRoute(r))'
 has server/server_mgmt.go 'lamplighterSwapSkill(tmp, skillPath, overwrite)'
 has config/config.go 'net.JoinHostPort(host, strconv.Itoa(port))'
+# The rename: LAMPLIGHTER_* settings, the lamplighter program, service and database
+has cmd/artex/main.go 'config.ApplyLamplighterEnv()'
+has cmd/artex-archive-check/main.go 'config.ApplyLamplighterEnv()'
+has server/env_scrub.go '"LAMPLIGHTER_SECRET_KEY_PREVIOUS",'
+has start.sh 'BIN=./lamplighter'
+has start.bat 'set "BIN=lamplighter.exe"'
+has Dockerfile.lamplighter 'RUN mv /app/artex /app/lamplighter && ln -s lamplighter /app/artex'
+has update.sh 'docker compose build lamplighter'
+has update.sh 'scripts/lamplighter-rename.sh'
+has install.sh '-o lamplighter ./cmd/artex'
+has scripts/backup.sh 'PGUSER_NAME="${POSTGRES_USER:-lamplighter}"'
+has reset-password.sh '${POSTGRES_USER:-lamplighter}'
+has .env.example 'COMPOSE_FILE=docker-compose.lamplighter.yml'
 
 # The lantern, by git blob hash. A changed hash means the file is no longer the
 # lantern (or was re-rendered on purpose: then update the hash here).

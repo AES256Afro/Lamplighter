@@ -45,8 +45,9 @@ if [ -f .env ]; then
   . ./.env
   set +a
 fi
-PGUSER_NAME="${POSTGRES_USER:-artex}"
-PGDATABASE_NAME="${POSTGRES_DB:-artex}"
+# Lamplighter: the database and its user are named lamplighter.
+PGUSER_NAME="${POSTGRES_USER:-lamplighter}"
+PGDATABASE_NAME="${POSTGRES_DB:-lamplighter}"
 
 mkdir -p "$OUTPUT_DIR"
 TS=$(date -u +%Y%m%dT%H%M%SZ)

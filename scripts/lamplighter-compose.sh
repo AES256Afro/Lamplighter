@@ -29,11 +29,11 @@ ll_env() {
   printf '%s\n' "$default"
 }
 
-# Lamplighter runs ARTEX's compose file with its own overlay on top. Without
-# the overlay, "docker compose build artex" and "up -d artex" build and start
-# plain ARTEX: no Impacket, NetExec or the other tools Dockerfile.lamplighter
-# adds, and no health check. A COMPOSE_FILE already set, here or in .env, wins.
+# Lamplighter runs from docker-compose.lamplighter.yml, which stands on its own
+# (service lamplighter). ARTEX's docker-compose.yml starts plain ARTEX as service
+# artex, without the tools Dockerfile.lamplighter adds. A COMPOSE_FILE already
+# set, here or in .env, wins.
 if [ -z "${COMPOSE_FILE:-}" ] && [ -f docker-compose.lamplighter.yml ] \
   && ! { [ -f .env ] && grep -Eq '^[[:space:]]*COMPOSE_FILE=' .env; }; then
-  export COMPOSE_FILE="docker-compose.yml:docker-compose.lamplighter.yml"
+  export COMPOSE_FILE="docker-compose.lamplighter.yml"
 fi

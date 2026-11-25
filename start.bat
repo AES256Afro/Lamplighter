@@ -15,7 +15,9 @@ rem   other  crash             -> rerun after backoff (1->2->4... up to 60 secon
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
-set "BIN=artex.exe"
+rem Lamplighter: the program is lamplighter.exe; artex.exe is the name ARTEX builds.
+set "BIN=lamplighter.exe"
+if not exist "%BIN%" set "BIN=artex.exe"
 if not exist "%BIN%" (
 	echo [artex] executable %BIN% not found 1>&2
 	exit /b 1
