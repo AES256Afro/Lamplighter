@@ -67,6 +67,17 @@ and renaming them would conflict on every merge:
 | M3 | `agent/toolrag.go` | `save_task_credential` and `list_task_credentials` in `toolRAGCore` | With `ARTEX_TOOL_RAG` on, the tools the overview tells the worker to use could be filtered out (audit C-15) |
 | M3 | `hardening/intercept-rules.sql`, `hardening/README.md` | The git rule takes `-C <dir>` and `-c <name=value>` before `clone`; the keys rule matches any `/proc/<x>/environ`; the README says the deny rules now reach the planner and the main agent | Audit F-14: `git -C /tmp clone` and `/proc/$$/environ` did not match |
 | M3 | `intercept/argv_compound_test.go`, `intercept/closed_judge_test.go`, `guard/guard_test.go`, `server/target_gate_scope_test.go` | Expectations changed where ARTEX tested the old behaviour: an unchecked command may ask, `shell_open` meets argv rules, a clean non-pentest write asks, the prompt digest, and the target-only guard applies a user deny rule (one gate check fewer) | Each changed line carries a `Lamplighter:` comment |
+| M4 | `server/auth.go` | `sessionOK` refuses `s.lamplighterSessionRevoked(token)`; `requireAuth` answers 415 when `!lamplighterAuthBodyOK(r)` on the exempt routes and 403 when `!s.lamplighterScopeAllows(tok, r)`; the login and change-password limiters key on `lamplighterLimitKey(clientIP(…))` | Sessions (audit B-4, E-12, B-3, B-6): sign-out now ends the token on the server; the extension's token can only send traffic; a foreign page cannot send a text/plain sign-in; an IPv6 host gets one limiter bucket per /64 |
+| M4 | `server/server.go` | `cors` sets its headers only when `lamplighterCORSOrigin(r)` returns an origin | ARTEX sent `Access-Control-Allow-Origin: *` on every API response (audit B-3). The console is same-origin; only `next dev` needs CORS, and `dev.sh` sets `LAMPLIGHTER_CORS_ORIGINS` |
+| M4 | `server/csrf_test.go` | `TestCookieCSRFThroughRealMux` sends its setup and sign-in bodies as `application/json` (`jsonBody`) | The sign-in routes refuse other content types now |
+| M4 | `server/lamplighter_tiers.go` | `registerLamplighterRoutes` calls `s.registerLamplighterSessionRoutes(mux)` | The routes below |
+| M4 | `traffic/socks5.go` | The method negotiation hands a client that is not on loopback to `lamplighterSOCKS5Remote(conn, hasUserPass)` | Audit D-12: any username and password were accepted from any address, so a non-loopback `ARTEX_SOCKS5_ADDR` made an open proxy. Remote clients now need `LAMPLIGHTER_SOCKS5_PASSWORD` |
+| M4 | `notify/email.go` | Without STARTTLS on offer, `lamplighterPlaintextAllowed(cfg, host)` decides | Audit D-23: the message went out unencrypted when no account was set. Now it needs the channel's Allow unencrypted switch, or a relay on this machine |
+| M4 | `install.sh`, `dev.sh` | The local PostgreSQL container publishes `127.0.0.1:5432`; `dev.sh` runs the backend on `127.0.0.1:8787` with `LAMPLIGHTER_CORS_ORIGINS` defaulting to `*` | Audit B-7, B-8: both listened on every interface |
+| M4 | `web/src/lib/auth.ts` | The token cookie is `Secure` when the console is served over https | Audit E-13 |
+| M4 | `web/src/app/(main)/_components/sidebar/nav-user.tsx`, `account-switcher.tsx` | Sign out calls `signOut()` from `@/lamplighter/sessions`; the user menu gains Extension token and Sign out everywhere | Audit B-4, E-37 |
+| M4 | `web/src/app/(main)/system/notify/_components/channel-fields.ts` | The email channel's `allow_plaintext` switch (Allow unencrypted), plain text like the fork's other strings | Audit D-23 |
+| M4 | `extension/manifest.json`, `extension/popup.html`, `extension/popup.js` | `optional_host_permissions` instead of `host_permissions: <all_urls>`; Save asks for the Lamplighter address only; the Token field points to the menu's Extension token | Audit E-12 |
 
 Strings Lamplighter changes are plain text, not `t()` calls. The page is English only (patch 7), and
 `npm run test:i18n` requires every `t()` key to exist in `tr.json` and `zh-CN.json`, which stay as
@@ -117,6 +128,10 @@ Upstream never edits these, so they never conflict.
 | `db/lamplighter_rekey.go`, `db/lamplighter_rekey_test.go` | M2: re-seals stored secrets from the previous key at startup; the test needs PostgreSQL |
 | `intercept/lamplighter_gates.go`, `intercept/lamplighter_gates_test.go` | M3: the shell text of each shell tool, the unchecked-command approval, the risky flags of allow rules, the approval for `delete_assets_by_host`, the operator's deny rules for the target-only guard and the exfiltration question. The test file holds the obfuscation corpus every deny or ask rule must stop or send to the operator |
 | `guard/lamplighter_guard.go` | M3: the target-only guard's deny and approval step |
+| `server/lamplighter_sessions.go`, `server/lamplighter_sessions_test.go` | M4: `POST /api/auth/logout`, `POST /api/lamplighter/sessions/revoke-all`, `POST /api/lamplighter/extension-token`, the revocation list (setting `lamplighter.revoked_sessions`), the extension token's scope, the JSON-only sign-in routes, `LAMPLIGHTER_CORS_ORIGINS` and the limiter key |
+| `traffic/lamplighter_socks5.go`, `traffic/lamplighter_socks5_test.go` | M4: the SOCKS5 handshake for clients off this machine (`LAMPLIGHTER_SOCKS5_PASSWORD`) |
+| `notify/lamplighter_email.go`, `notify/lamplighter_email_test.go` | M4: when an email may go out unencrypted |
+| `web/src/lamplighter/sessions.ts`, `web/src/lamplighter/extension-token-dialog.tsx` | M4: sign out on the server, sign out everywhere, and the extension token dialog |
 | `web/src/lamplighter/api.ts`, `web/src/lamplighter/nav.ts` | Phase 1: API client (tiers, Find models, hosted-token cap) and the menu entry |
 | `web/src/app/(main)/system/tiers/page.tsx` | Phase 1: the Model tiers page, with the hosted-token cap, Find models and the repeat limit |
 | `boxpilot/lamplighter.yaml` | Phase 2: the BoxPilot private app `private-lamplighter` that runs Lamplighter on Big Box (Big Box, below) |
@@ -168,6 +183,24 @@ timestamp, and `scripts/lamplighter-restore.sh <timestamp>` puts them back; see
 [OPS.md](OPS.md#3-backup-and-restore). ARTEX's `scripts/backup.sh` alone dumps the database, adds
 `data/` with `--with-data` and never archives `keys/`, whose `secret.key` decrypts the API keys
 stored in profiles. `backups/` is git-ignored.
+
+## Sessions and exposure (M4)
+
+- **Sign out** ends the session on the server: the token's hash is kept (setting
+  `lamplighter.revoked_sessions`) until the token would have expired. **Sign out everywhere**
+  (user menu) ends every session, the extension's included, by moving the password version on.
+- **Extension token** (user menu) issues a 30-day token that can only `POST /api/traffic/ingest`.
+  Paste it into the extension instead of the console's own token. On Save the extension asks for
+  access to that one address.
+- **CORS** is off. The console is served from the API's own origin. `next dev` needs it for its
+  event streams, which go straight to `:8787`: `dev.sh` sets `LAMPLIGHTER_CORS_ORIGINS=*`; set it to
+  a comma-separated list of origins, or `*`, when running `next dev` some other way.
+- **SOCKS5** clients off this machine need the password in `LAMPLIGHTER_SOCKS5_PASSWORD`, with any
+  username. Unset, they are refused. Loopback clients are unchanged.
+- **Email** is not sent unencrypted unless the channel's **Allow unencrypted** switch is on or the
+  SMTP server is on this machine.
+- The sign-in routes take `application/json` only, and the sign-in limiter counts an IPv6 client
+  by its /64.
 
 ## Model tiers (Phase 1)
 

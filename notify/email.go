@@ -91,6 +91,8 @@ func (c emailChannel) Send(ctx context.Context, cfg map[string]any, m Message) (
 			if err := client.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
 				return 0, fmt.Errorf("STARTTLS failed: %w", err)
 			}
+		} else if err := lamplighterPlaintextAllowed(cfg, host); err != nil {
+			return 0, Permanent(err)
 		}
 	}
 	if username != "" {
