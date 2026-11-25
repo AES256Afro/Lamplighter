@@ -85,6 +85,7 @@ func (e *vm) callPkg(pkg, fn string, args []any) any {
 			return strings.ToUpper(s)
 		case "ReplaceAll":
 			need(3)
+			e.lamplighterCheckReplaceString(e.str(args[0]), e.str(args[1]), e.str(args[2])) // Lamplighter: audit D-5
 			out := strings.ReplaceAll(e.str(args[0]), e.str(args[1]), e.str(args[2]))
 			e.alloc(int64(len(out)))
 			return out
@@ -121,6 +122,7 @@ func (e *vm) callPkg(pkg, fn string, args []any) any {
 			return bytes.ToUpper(b)
 		case "ReplaceAll":
 			need(3)
+			e.lamplighterCheckReplaceBytes(e.bytes(args[0]), e.bytes(args[1]), e.bytes(args[2])) // Lamplighter: audit D-5
 			out := bytes.ReplaceAll(e.bytes(args[0]), e.bytes(args[1]), e.bytes(args[2]))
 			e.alloc(int64(len(out)))
 			return out
@@ -219,6 +221,7 @@ func (e *vm) callPkg(pkg, fn string, args []any) any {
 			return re.FindString(s)
 		case "ReplaceAllString":
 			need(3)
+			e.lamplighterCheckReplaceRegexp(re, s, e.str(args[2])) // Lamplighter: audit D-5
 			out := re.ReplaceAllString(s, e.str(args[2]))
 			e.alloc(int64(len(out)))
 			return out

@@ -59,7 +59,8 @@ func TestMultipartBodyIsNotGivenTheJSONCap(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("not-read"))
+	// Lamplighter (audit B-17): only the upload routes are exempt.
+	r := httptest.NewRequest(http.MethodPost, "/api/workspace/upload", strings.NewReader("not-read"))
 	r.Header.Set("Content-Type", "multipart/form-data; boundary=abc")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)

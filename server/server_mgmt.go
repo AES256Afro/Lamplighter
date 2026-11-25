@@ -131,7 +131,7 @@ func (b *bodyLimitWriter) Unwrap() http.ResponseWriter { return b.ResponseWriter
 // that read is rewritten to 413.
 func limitRequestBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Body == nil || r.Body == http.NoBody || isMultipart(r) {
+		if r.Body == nil || r.Body == http.NoBody || (isMultipart(r) && lamplighterUploadRoute(r)) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -1694,6 +1694,10 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		}
+		if n > maxSkillFileBytes { // Lamplighter (audit B-19): an entry is refused, not cut short
+			writeErr(w, 400, fmt.Sprintf("a file in the archive is over %d bytes", maxSkillFileBytes))
+			return
+		}
 		total += n
 		if total > maxSkillTotalBytes {
 			writeErr(w, 400, "archive too large after extraction")
@@ -1705,10 +1709,9 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if overwrite {
-		_ = os.RemoveAll(skillPath)
-	}
-	if err := os.Rename(tmp, skillPath); err != nil {
+	// Lamplighter (audit B-19): the old skill is moved aside, not deleted, until
+	// the new one is in place.
+	if err := lamplighterSwapSkill(tmp, skillPath, overwrite); err != nil {
 		writeErr(w, 500, "installation failed: "+err.Error())
 		return
 	}
@@ -1741,15 +1744,17 @@ func (s *Server) fsDeleteSkill(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "invalid path")
 		return
 	}
-	if err := pg.DeleteSkillVisibility(name); err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
+	// Lamplighter (audit B-19): the files first, so a failed delete leaves the
+	// skill and its visibility rows as they were.
 	if dirCP.exists {
 		if err := os.RemoveAll(dirCP.entryPath); err != nil {
 			writeErr(w, 500, safeFSErr(err))
 			return
 		}
+	}
+	if err := pg.DeleteSkillVisibility(name); err != nil {
+		writeErr(w, 500, err.Error())
+		return
 	}
 	writeJSON(w, 200, map[string]any{"deleted": name})
 }

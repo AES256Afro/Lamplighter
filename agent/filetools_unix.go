@@ -12,3 +12,6 @@ func extraHardLinks(fi fs.FileInfo) bool {
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	return ok && st.Nlink > 1
 }
+
+// lamplighterOpenFlags: a FIFO opens without waiting for its other end.
+const lamplighterOpenFlags = syscall.O_NONBLOCK

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -176,7 +175,7 @@ func (w *workRoot) readFile(rel string) ([]byte, error) {
 	} else if !fi.Mode().IsRegular() {
 		return nil, errNotRegular
 	}
-	f, err := w.Open(rel)
+	f, err := w.OpenFile(rel, os.O_RDONLY|lamplighterOpenFlags, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +183,7 @@ func (w *workRoot) readFile(rel string) ([]byte, error) {
 	if err := checkOpened(f); err != nil {
 		return nil, err
 	}
-	return io.ReadAll(f)
+	return lamplighterReadOpened(f)
 }
 
 // writeFile replaces the contents of rel, creating it when missing. The checks run
@@ -194,7 +193,7 @@ func (w *workRoot) writeFile(rel string, data []byte) error {
 		return errNotRegular
 	}
 	// 0664: the executor group shares the workspace tree (server/execpriv.go).
-	f, err := w.OpenFile(rel, os.O_WRONLY|os.O_CREATE, 0o664)
+	f, err := w.OpenFile(rel, os.O_WRONLY|os.O_CREATE|lamplighterOpenFlags, 0o664)
 	if err != nil {
 		return err
 	}
@@ -635,11 +634,13 @@ func runConfinedGrep(w *workRoot, input json.RawMessage, tc *actool.ToolContext)
 	}
 	typeGlobs := grepTypeGlobs(in.Type)
 	var results []grepFileHit
+	var scanned int64 // Lamplighter: audit C-7
 	scan := func(p, shown string) {
 		data, err := w.readFile(filepath.FromSlash(p))
 		if err != nil || isBinaryData(data) {
 			return
 		}
+		scanned += int64(len(data))
 		if h := grepScan(data, filepath.FromSlash(shown), re, mode, showLines, in.Multiline, before, after); h != nil {
 			results = append(results, *h)
 		}
@@ -653,6 +654,9 @@ func runConfinedGrep(w *workRoot, input json.RawMessage, tc *actool.ToolContext)
 		_ = fs.WalkDir(w.FS(), base, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return nil
+			}
+			if scanned > lamplighterGrepMaxBytes {
+				return fs.SkipAll
 			}
 			if d.IsDir() {
 				if confinedSkipDirs[d.Name()] {
@@ -706,6 +710,9 @@ func runConfinedGrep(w *workRoot, input json.RawMessage, tc *actool.ToolContext)
 	}
 	if more > 0 {
 		out += fmt.Sprintf("... [%d more result(s) — page with offset=%d, or head_limit=0 for all] ...\n", more, in.Offset+len(kept))
+	}
+	if scanned > lamplighterGrepMaxBytes {
+		out += fmt.Sprintf("... [stopped after reading %d MiB; narrow path, glob or type, or use Bash] ...\n", lamplighterGrepMaxBytes>>20)
 	}
 	return actool.Text(actool.Capture(tc, out)), nil
 }

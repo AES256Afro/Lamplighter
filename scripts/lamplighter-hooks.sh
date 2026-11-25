@@ -162,6 +162,25 @@ has db/asset_dsl.go 'IS DISTINCT FROM'
 has db/asset_dsl.go '!isKnownField(field) && !lamplighterLooksLikeField(s, i)'
 has notify/render.go 'return lamplighterDropOpenLink(cut)'
 has .gitattributes '*.sql text eol=lf'
+# M8: reliability and bounded growth
+has cmd/artex/main.go 'httpSrv.BaseContext = func(net.Listener) context.Context { return baseCtx }'
+has cmd/artex/main.go 'endStreams := time.AfterFunc(2*time.Second, cancelBase)'
+has docker-compose.lamplighter.yml 'stop_grace_period: 30s'
+has start.sh 'Lamplighter (audit B-11)'
+has server/server.go 'go s.lamplighterRunRetention(s.ctx)'
+has agent/filetools.go 'w.OpenFile(rel, os.O_RDONLY|lamplighterOpenFlags, 0)'
+has agent/filetools.go 'return lamplighterReadOpened(f)'
+has agent/filetools.go 'if scanned > lamplighterGrepMaxBytes {'
+count mcphttp/client.go 'line, err := lamplighterReadSSELine(r)' 2
+has mcphttp/client.go 'case <-c.streamDone:'
+has agent/bbot_ingest_tool.go 'intel := lamplighterCapIntel(res.Intel, out)'
+has traffic/hookvm/stdlib.go 'e.lamplighterCheckReplaceString('
+has traffic/hookvm/stdlib.go 'e.lamplighterCheckReplaceBytes('
+has traffic/hookvm/stdlib.go 'e.lamplighterCheckReplaceRegexp('
+has egress/egress.go 'if lamplighterIdleHost(h) {'
+has server/server_mgmt.go '(isMultipart(r) && lamplighterUploadRoute(r))'
+has server/server_mgmt.go 'lamplighterSwapSkill(tmp, skillPath, overwrite)'
+has config/config.go 'net.JoinHostPort(host, strconv.Itoa(port))'
 
 # The lantern, by git blob hash. A changed hash means the file is no longer the
 # lantern (or was re-rendered on purpose: then update the hash here).

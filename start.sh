@@ -37,18 +37,29 @@ trap forward INT TERM
 
 delay=1
 while :; do
+	# Lamplighter (audit B-11): a stop that arrived during the backoff sleep ends here.
+	if [ "$stopping" -eq 1 ]; then
+		echo "[artex] stopped"
+		exit 0
+	fi
+	started=$(date +%s)
 	"$BIN" "$@" &
 	child=$!
 
 	# A signal interrupts wait and makes it return >128. At that point the child is still shutting down gracefully;
-	# wait must be called once more to get its real exit code.
+	# wait must be called once more to get its real exit code. A child that a signal killed has already
+	# exited, and its >128 code is the real one (Lamplighter, audit B-11).
 	wait "$child"
 	code=$?
-	if [ "$code" -gt 128 ]; then
+	if [ "$code" -gt 128 ] && kill -0 "$child" 2>/dev/null; then
 		wait "$child"
 		code=$?
 	fi
 	child=0
+	# A run that stayed up a minute was healthy: start the backoff over.
+	if [ $(($(date +%s) - started)) -ge 60 ]; then
+		delay=1
+	fi
 
 	if [ "$stopping" -eq 1 ]; then
 		echo "[artex] stopped"
@@ -62,7 +73,11 @@ while :; do
 			;;
 		*)
 			echo "[artex] abnormal exit (code=$code), restarting in ${delay}s" >&2
-			sleep "$delay"
+			# In the background, so a stop signal ends the sleep instead of waiting it out.
+			sleep "$delay" &
+			child=$!
+			wait "$child" || true
+			child=0
 			delay=$((delay * 2))
 			[ "$delay" -gt "$MAX_DELAY" ] && delay=$MAX_DELAY
 			;;
