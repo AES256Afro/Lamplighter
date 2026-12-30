@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PorchlightPanel } from "@/lamplighter/porchlight-scope"; // Lamplighter: Porchlight tab
 import { api } from "@/lib/api";
 import type { SSProject, SSTask } from "@/lib/types";
 import { t } from "@/i18n";
@@ -44,9 +45,13 @@ export default function AssetSyncPage() {
       <Tabs defaultValue="scopesentry">
         <TabsList>
           <TabsTrigger value="scopesentry">ScopeSentry</TabsTrigger>
+          <TabsTrigger value="porchlight">Porchlight</TabsTrigger>
         </TabsList>
         <TabsContent value="scopesentry" className="mt-4">
           <ScopeSentryPanel />
+        </TabsContent>
+        <TabsContent value="porchlight" className="mt-4">
+          <PorchlightPanel />
         </TabsContent>
       </Tabs>
     </div>
