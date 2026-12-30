@@ -103,7 +103,7 @@ jobs:
           fi
           cat "$RUNNER_TEMP/hooks.txt"
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         if: steps.merge.outputs.state == 'merged'
         with:
           go-version-file: go.mod
