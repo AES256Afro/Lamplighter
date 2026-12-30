@@ -1085,6 +1085,7 @@ func (s *Server) Handler() http.Handler {
 	root.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		// Document-only headers; the shared ones come from securityHeaders.
 		consoleHeaders(w.Header())
+		lamplighterConsoleHeaders(w.Header())
 		webui.ServeHTTP(w, r)
 	})
 	return s.securityHeaders(limitRequestBody(root))
