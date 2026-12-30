@@ -103,7 +103,7 @@ RUN set -eux; \
 # another Python, change this FROM with it.
 FROM rust:1.91.1-slim-bookworm AS rust
 
-FROM python:3.12-slim-bookworm AS netexec
+FROM python:3.15-slim-bookworm AS netexec
 COPY --from=rust /usr/local/cargo /usr/local/cargo
 COPY --from=rust /usr/local/rustup /usr/local/rustup
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
